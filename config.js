@@ -1,24 +1,18 @@
 /*
   CONFIGURACIÓN MICROSOFT 365
-  1. Registra una aplicación en Microsoft Entra ID.
-  2. Configura la plataforma "Aplicación de página única (SPA)" con la URL de GitHub Pages.
-  3. Completa estos valores. No coloques client secrets en este archivo.
-  4. Crea la lista de SharePoint y la biblioteca/carpeta de evidencias.
+  La aplicación resuelve automáticamente el Site ID y el List ID mediante Microsoft Graph.
+  No coloques client secrets en este archivo: la autenticación es delegada con MSAL.
 */
 window.APP_CONFIG = {
-  demoMode: true, // Cambia a false cuando completes la configuración de Microsoft Graph.
+  demoMode: false,
   msal: {
-    clientId: "TU_CLIENT_ID",
-    authority: "https://login.microsoftonline.com/TU_TENANT_ID",
+    clientId: "31c07e22-986d-4b9d-a684-e6bbe9735063",
+    authority: "https://login.microsoftonline.com/dbab984f-4bb1-4b60-9dff-da59f54acdf1",
     redirectUri: window.location.origin + window.location.pathname
   },
   graph: {
-    siteId: "TU_SITE_ID",
-    listId: "TU_LIST_ID",
-    driveId: "TU_DOCUMENT_LIBRARY_DRIVE_ID",
-    evidenceFolder: "EvidenciasNoConformidades"
+    siteUrl: "https://alferzaholding.sharepoint.com/sites/TI",
+    listName: "NoConformidades"
   },
-  // Permisos delegados sugeridos para esta plantilla: User.Read, Sites.ReadWrite.All, Files.ReadWrite.All.
-  // Solicita únicamente los permisos aprobados por el administrador de Microsoft 365.
-  scopes: ["User.Read", "Sites.ReadWrite.All", "Files.ReadWrite.All"]
+  scopes: ["User.Read", "Sites.ReadWrite.All"]
 };

@@ -25,7 +25,7 @@
         <button class="nav-link" data-view="new"><span class="nav-icon">＋</span> Nueva no conformidad</button>
       </nav>
       <div class="sidebar-bottom">
-        <div class="help-card"><span class="help-dot"></span><div><strong>Almacenamiento</strong><small id="connection-label">Modo de demostración</small></div></div>
+        <div class="help-card"><span class="help-dot"></span><div><strong>Almacenamiento</strong><small id="connection-label">Conectando...</small></div></div>
         <button class="user-card" id="login-button"><span class="avatar" id="user-avatar">U</span><span class="user-info"><strong id="user-name">Usuario</strong><small id="user-email">Inicia sesión</small></span><span class="user-more">↗</span></button>
       </div>
     </aside>
@@ -60,35 +60,36 @@
         </div>
         <section class="panel table-panel">
           <div class="panel-heading"><div><h2>Últimas no conformidades</h2><p>Consulta rápida de los registros recientes</p></div><button class="text-button" data-go="records">Ir a registros →</button></div>
-          <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>FECHA</th><th>TÍTULO</th><th>ÁREA</th><th>EMISOR</th><th>RECEPTOR</th></tr></thead><tbody id="dashboard-table"></tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>FECHA</th><th>TÍTULO</th><th>ÁREA</th><th>PERSONA</th><th>RESPONSABLE</th></tr></thead><tbody id="dashboard-table"></tbody></table></div>
         </section>
       </section>
 
       <section class="view" id="view-records">
-        <div class="page-heading"><div><div class="eyebrow">BASE DE DATOS</div><h1>Registros</h1><p>Busca, filtra y consulta las no conformidades de todas las áreas.</p></div><button class="primary-button" data-go="new">＋ Registrar no conformidad</button></div>
+        <div class="page-heading"><div><div class="eyebrow">BASE DE DATOS</div><h1>Registros</h1><p>Busca, filtra y consulta los registros de todas las áreas.</p></div><button class="primary-button" data-go="new">＋ Registrar no conformidad</button></div>
         <section class="panel records-panel">
           <div class="filters">
-            <div class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Buscar por título, emisor, receptor o código..."></div>
+            <div class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Buscar por título, persona, responsable o código..."></div>
             <select id="area-filter"><option value="">Todas las áreas</option></select>
             <select id="year-filter"><option value="">Todos los años</option></select>
             <button class="outline-button" id="clear-filters">Limpiar filtros</button>
           </div>
           <div class="table-meta"><span id="result-count">0 registros</span><span>Ordenados por fecha más reciente</span></div>
-          <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>FECHA</th><th>TÍTULO / DESCRIPCIÓN</th><th>ÁREA</th><th>EMISOR</th><th>RECEPTOR</th><th>EVIDENCIA</th></tr></thead><tbody id="records-table"></tbody></table></div>
+          <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>FECHA</th><th>TÍTULO / DESCRIPCIÓN</th><th>ÁREA</th><th>PERSONA</th><th>RESPONSABLE</th></tr></thead><tbody id="records-table"></tbody></table></div>
           <div id="records-empty" class="empty-state hidden">No se encontraron registros con esos filtros.</div>
         </section>
       </section>
 
       <section class="view" id="view-new">
-        <div class="page-heading"><div><div class="eyebrow">FORMULARIO DE REGISTRO</div><h1>Nueva no conformidad</h1><p>Completa la información y adjunta los archivos que sustenten el registro.</p></div><span class="required-note">* Campos obligatorios</span></div>
+        <div class="page-heading"><div><div class="eyebrow">FORMULARIO DE REGISTRO</div><h1>Nueva no conformidad</h1><p>Completa la información para registrar la no conformidad en SharePoint.</p></div><span class="required-note">* Campos obligatorios</span></div>
         <form id="nc-form" class="form-layout">
           <section class="panel form-panel">
-            <div class="form-section-title"><span class="section-number">01</span><div><h2>Información del registro</h2><p>Identifica a las personas y el área involucrada.</p></div></div>
+            <div class="form-section-title"><span class="section-number">01</span><div><h2>Información del registro</h2><p>Completa los datos de identificación de la no conformidad.</p></div></div>
             <div class="form-grid">
-              <label class="field"><span>Emisor <b>*</b></span><input id="issuer" name="issuer" placeholder="Nombre de quien registra" required><small>Se completará con tu cuenta Microsoft al iniciar sesión.</small></label>
-              <label class="field"><span>Receptor <b>*</b></span><input id="receiver" name="receiver" placeholder="Persona o responsable a quien va dirigida" required></label>
+              <label class="field"><span>Persona <b>*</b></span><input id="persona" name="persona" maxlength="160" placeholder="Nombre de la persona que reporta" required></label>
+              <label class="field"><span>Responsable <b>*</b></span><input id="responsable" name="responsable" maxlength="160" placeholder="Nombre del responsable de atender la NC" required></label>
               <label class="field"><span>Área involucrada <b>*</b></span><select id="area" name="area" required><option value="">Selecciona un área</option><option>Administración</option><option>Comercial</option><option>Contabilidad</option><option>Operaciones</option><option>Recursos Humanos</option><option>Seguridad y Salud</option><option>Tecnología de Información</option><option>Logística</option><option>Proyectos</option><option>Otra</option></select></label>
-              <label class="field"><span>Fecha de no conformidad</span><input id="date" name="date" type="date" readonly><small>Se asigna automáticamente al crear el registro.</small></label>
+              <label class="field"><span>Código NC</span><input id="codigonc" name="codigonc" readonly placeholder="Se genera automáticamente"><small>Se asigna automáticamente al registrar.</small></label>
+              <label class="field"><span>Fecha de registro</span><input id="date" name="date" type="date" readonly><small>Se asigna automáticamente.</small></label>
             </div>
           </section>
           <section class="panel form-panel">
@@ -96,16 +97,11 @@
             <label class="field full"><span>Título <b>*</b></span><input id="title" name="title" maxlength="160" placeholder="Ej. Incumplimiento en el procedimiento de..." required></label>
             <label class="field full"><span>Descripción <b>*</b></span><textarea id="description" name="description" rows="5" maxlength="5000" placeholder="Describe qué ocurrió, dónde se identificó y cuál es la situación observada..." required></textarea><small class="char-count"><span id="description-count">0</span> / 5000 caracteres</small></label>
           </section>
-          <section class="panel form-panel">
-            <div class="form-section-title"><span class="section-number">03</span><div><h2>Evidencias</h2><p>Adjunta capturas, fotografías, documentos u otros archivos de sustento.</p></div></div>
-            <label class="upload-zone" for="evidence"><span class="upload-icon">↑</span><strong>Selecciona o arrastra tus archivos aquí</strong><span>Imágenes y documentos · Máximo recomendado: 10 MB por archivo</span><input id="evidence" type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"><span class="outline-button">Seleccionar archivos</span></label>
-            <div id="file-list" class="file-list"></div>
-          </section>
-          <div class="form-footer"><span>Verifica la información antes de registrar.</span><div><button type="button" class="outline-button" id="cancel-form">Cancelar</button><button type="submit" class="primary-button" id="submit-button">Registrar no conformidad <span>→</span></button></div></div>
+          <div class="form-footer"><span>Verifica los datos antes de guardar en SharePoint.</span><div><button type="button" class="outline-button" id="cancel-form">Cancelar</button><button type="submit" class="primary-button" id="submit-button">Registrar no conformidad <span>→</span></button></div></div>
           <p id="form-message" class="form-message" role="status"></p>
         </form>
       </section>
-      <footer class="footer"><span>Control de No Conformidades</span><span>Gestión centralizada · Microsoft 365</span></footer>
+      <footer class="footer"><span>Control de No Conformidades</span><span>Registro centralizado · Microsoft 365</span></footer>
     </main>
   </div>
   <div class="toast" id="toast" role="status"></div>

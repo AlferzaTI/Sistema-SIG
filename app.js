@@ -1,174 +1,419 @@
 (() => {
   "use strict";
+
   const $ = (id) => document.getElementById(id);
   const config = window.APP_CONFIG;
-  const state = { records: [], account: null, files: [] };
-  const today = new Date();
-  const dateISO = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0,10);
-  $("date").value = dateISO;
-  $("today-label").textContent = today.toLocaleDateString("es-PE", { weekday:"long", day:"numeric", month:"long", year:"numeric" });
+  const state = {
+    records: [],
+    account: null,
+    siteId: null,
+    listId: null,
+    columns: {},
+    msal: null,
+    currentUser: ""
+  };
 
-  const escapeHTML = (v="") => String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const dateLabel = (v) => v ? new Date(`${v}T12:00:00`).toLocaleDateString("es-PE") : "—";
-  const initials = (name="U") => name.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
-  const toast = (msg) => { const el=$("toast"); el.textContent=msg; el.classList.add("show"); setTimeout(()=>el.classList.remove("show"),3200); };
+  const todayISO = () => {
+    const d = new Date();
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  };
+  const normalize = (value = "") => String(value)
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]/g, "");
+  const escapeHTML = (v = "") => String(v).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+  const initials = (name = "U") => String(name).trim().split(/\s+/).slice(0, 2)
+    .map(x => x[0] || "").join("").toUpperCase();
+  const dateLabel = (value) => {
+    if (!value) return "—";
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("es-PE");
+  };
+  const toast = (message) => {
+    const el = $("toast");
+    if (!el) return;
+    el.textContent = message;
+    el.classList.add("show");
+    setTimeout(() => el.classList.remove("show"), 3800);
+  };
+
+  $("date").value = todayISO();
+  $("today-label").textContent = new Date().toLocaleDateString("es-PE", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric"
+  });
 
   function showView(view) {
-    document.querySelectorAll(".view").forEach(el=>el.classList.toggle("active",el.id===`view-${view}`));
-    document.querySelectorAll(".nav-link").forEach(el=>el.classList.toggle("active",el.dataset.view===view));
-    $("breadcrumb-current").textContent = ({dashboard:"Panel general",records:"Registros",new:"Nueva no conformidad"})[view];
+    document.querySelectorAll(".view").forEach(el =>
+      el.classList.toggle("active", el.id === `view-${view}`)
+    );
+    document.querySelectorAll(".nav-link").forEach(el =>
+      el.classList.toggle("active", el.dataset.view === view)
+    );
+    $("breadcrumb-current").textContent = ({
+      dashboard: "Panel general", records: "Registros", new: "Nueva no conformidad"
+    })[view] || "Panel general";
     $("sidebar").classList.remove("open");
-    if(view==="new") $("date").value=dateISO;
-    window.scrollTo({top:0,behavior:"smooth"});
-  }
-  document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.view)));
-  document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.go)));
-  $("top-new").addEventListener("click",()=>showView("new"));
-  $("cancel-form").addEventListener("click",()=>showView("dashboard"));
-  $("mobile-menu").addEventListener("click",()=>$("sidebar").classList.toggle("open"));
-  $("refresh-button").addEventListener("click",loadRecords);
-
-  function sampleRecords() {
-    const y=dateISO.slice(0,4), d=(n)=>`${y}-12-${String(n).padStart(2,"0")}`;
-    return [
-      {id:"NC-2026-001",date:d(15),title:"Documentación incompleta en expediente",description:"Se identificó documentación pendiente en el expediente revisado.",area:"Administración",issuer:"María Salas",receiver:"Jefatura de Administración",evidence:[]},
-      {id:"NC-2026-002",date:d(12),title:"Demora en atención de requerimiento",description:"El requerimiento no fue atendido dentro del plazo establecido.",area:"Operaciones",issuer:"Carlos Medina",receiver:"Coordinación de Operaciones",evidence:[]},
-      {id:"NC-2026-003",date:d(10),title:"Equipo sin actualización de inventario",description:"El equipo asignado no figura con información actualizada.",area:"Tecnología de Información",issuer:"Andrea López",receiver:"Soporte TI",evidence:[]},
-      {id:"NC-2026-004",date:d(5),title:"Registro de asistencia con observaciones",description:"Se detectaron inconsistencias en el registro de asistencia.",area:"Recursos Humanos",issuer:"Luis Paredes",receiver:"RR. HH.",evidence:[]}
-    ];
+    if (view === "new") {
+      $("date").value = todayISO();
+      updateNextCode();
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  async function graph(path, options={}) {
-    const token = await getToken();
-    const response = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
-      ...options, headers: {Authorization:`Bearer ${token}`, ...(options.headers||{})}
-    });
-    if(!response.ok) throw new Error(`Microsoft Graph (${response.status}): ${await response.text()}`);
-    if(response.status===204) return null;
-    return response.json();
-  }
+  document.querySelectorAll("[data-view]").forEach(b =>
+    b.addEventListener("click", () => showView(b.dataset.view))
+  );
+  document.querySelectorAll("[data-go]").forEach(b =>
+    b.addEventListener("click", () => showView(b.dataset.go))
+  );
+  $("top-new").addEventListener("click", () => showView("new"));
+  $("cancel-form").addEventListener("click", () => showView("dashboard"));
+  $("mobile-menu").addEventListener("click", () => $("sidebar").classList.toggle("open"));
+  $("refresh-button").addEventListener("click", loadRecords);
+
+  let msalApp = null;
+
   async function getToken() {
-    const result = await msalApp.acquireTokenSilent({scopes:config.scopes,account:state.account});
-    return result.accessToken;
+    if (!state.account) throw new Error("Inicia sesión con tu cuenta Microsoft.");
+    const request = { scopes: config.scopes, account: state.account };
+    try {
+      const result = await msalApp.acquireTokenSilent(request);
+      return result.accessToken;
+    } catch (error) {
+      if (error && (error.name === "InteractionRequiredAuthError" ||
+          error.errorCode === "interaction_required" ||
+          error.errorCode === "consent_required")) {
+        const result = await msalApp.acquireTokenPopup(request);
+        return result.accessToken;
+      }
+      throw error;
+    }
   }
-  let msalApp=null;
+
+  async function graph(path, options = {}) {
+    const token = await getToken();
+    const url = path.startsWith("https://")
+      ? path
+      : `https://graph.microsoft.com/v1.0${path}`;
+    const response = await fetch(url, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(options.body && !(options.body instanceof Blob) ? { "Content-Type": "application/json" } : {}),
+        ...(options.headers || {})
+      }
+    });
+    const raw = await response.text();
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+    if (!response.ok) {
+      const detail = data?.error?.message || raw || response.statusText;
+      throw new Error(`Microsoft Graph (${response.status}): ${detail}`);
+    }
+    return data;
+  }
+
+  async function getAllPages(path) {
+    let next = path;
+    const all = [];
+    while (next) {
+      const page = await graph(next);
+      all.push(...(page.value || []));
+      next = page["@odata.nextLink"] || null;
+    }
+    return all;
+  }
+
+  async function resolveSharePoint() {
+    const siteUrl = new URL(config.graph.siteUrl);
+    const sitePath = siteUrl.pathname.replace(/\/$/, "");
+    const site = await graph(`/sites/${siteUrl.hostname}:${sitePath}`);
+    state.siteId = site.id;
+
+    const lists = await getAllPages(
+      `/sites/${encodeURIComponent(state.siteId)}/lists?$select=id,displayName&$top=200`
+    );
+    const wantedList = normalize(config.graph.listName);
+    const list = lists.find(item => normalize(item.displayName) === wantedList);
+    if (!list) {
+      throw new Error(`No se encontró la lista "${config.graph.listName}" en ${config.graph.siteUrl}. Verifica el nombre de la lista.`);
+    }
+    state.listId = list.id;
+
+    const columns = await getAllPages(
+      `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/columns?$select=name,displayName&$top=200`
+    );
+
+    const aliases = {
+      titulo: ["titulo", "title"],
+      codigonc: ["codigonc"],
+      area: ["area"],
+      descripcion: ["descripcion"],
+      responsable: ["responsable"],
+      persona: ["persona"]
+    };
+
+    for (const [key, candidates] of Object.entries(aliases)) {
+      const column = columns.find(c =>
+        candidates.includes(normalize(c.displayName)) ||
+        candidates.includes(normalize(c.name))
+      );
+      if (!column) {
+        const available = columns.map(c => `${c.displayName} (${c.name})`).join(", ");
+        throw new Error(`No se encontró la columna "${key}" en SharePoint. Columnas detectadas: ${available || "ninguna"}. Revisa el nombre de la columna.`);
+      }
+      state.columns[key] = column.name;
+    }
+  }
+
   async function initMicrosoft() {
-    if(config.demoMode) {
-      $("connection-label").textContent="Modo de demostración";
-      $("user-name").textContent="Usuario de prueba";
-      $("user-email").textContent="Datos de ejemplo";
+    if (!window.msal) throw new Error("No se pudo cargar la librería de autenticación de Microsoft (MSAL).");
+    if (!config?.msal?.clientId || config.msal.clientId.startsWith("TU_")) {
+      throw new Error("Completa los datos de Microsoft Entra ID en config.js.");
+    }
+
+    msalApp = new msal.PublicClientApplication({
+      auth: config.msal,
+      cache: { cacheLocation: "sessionStorage" }
+    });
+    await msalApp.initialize();
+
+    const redirectResult = await msalApp.handleRedirectPromise();
+    state.account = redirectResult?.account || msalApp.getAllAccounts()[0] || null;
+
+    if (!state.account) {
+      $("connection-label").textContent = "Sesión no iniciada";
+      $("user-name").textContent = "Sin iniciar sesión";
+      $("user-email").textContent = "Pulsa para conectar";
       return;
     }
-    if(!window.msal || config.msal.clientId.startsWith("TU_")) throw new Error("Completa config.js antes de conectar Microsoft 365.");
-    msalApp = new msal.PublicClientApplication({auth:config.msal,cache:{cacheLocation:"sessionStorage"}});
-    await msalApp.initialize();
-    const redirect=await msalApp.handleRedirectPromise();
-    state.account=redirect?.account || msalApp.getAllAccounts()[0] || null;
-    if(!state.account) { $("connection-label").textContent="Sesión no iniciada"; $("user-name").textContent="Sin iniciar sesión"; $("user-email").textContent="Pulsa para conectar"; return; }
+
     msalApp.setActiveAccount(state.account);
-    $("connection-label").textContent="Conectado a Microsoft 365";
-    $("user-name").textContent=state.account.name || state.account.username;
-    $("user-email").textContent=state.account.username;
-    $("user-avatar").textContent=initials(state.account.name || state.account.username);
-    $("issuer").value=state.account.name || state.account.username;
+    $("connection-label").textContent = "Conectando con SharePoint...";
+    $("user-name").textContent = state.account.name || state.account.username;
+    $("user-email").textContent = state.account.username;
+    $("user-avatar").textContent = initials(state.account.name || state.account.username);
+
+    const me = await graph("/me?$select=displayName,mail,userPrincipalName");
+    state.currentUser = me.displayName || state.account.name || me.mail || state.account.username;
+    if ($("persona") && !$("persona").value.trim()) $("persona").value = state.currentUser;
+
+    await resolveSharePoint();
+    $("connection-label").textContent = "Conectado a SharePoint";
   }
-  $("login-button").addEventListener("click",async()=>{
-    if(config.demoMode){toast("Activa demoMode:false y configura Entra ID para iniciar sesión.");return;}
-    try { await msalApp.loginRedirect({scopes:config.scopes}); } catch(e){toast(e.message);}
+
+  $("login-button").addEventListener("click", async () => {
+    try {
+      if (!msalApp) throw new Error("La autenticación todavía no está inicializada. Actualiza la página.");
+      await msalApp.loginRedirect({ scopes: config.scopes });
+    } catch (error) {
+      console.error(error);
+      toast(error.message);
+    }
   });
+
+  function fieldValue(fields, key) {
+    const internalName = state.columns[key];
+    return fields?.[internalName] ?? "";
+  }
 
   async function loadRecords() {
     try {
-      if(config.demoMode) state.records=sampleRecords();
-      else {
-        if(!state.account) { state.records=[]; render(); return; }
-        const data=await graph(`/sites/${config.graph.siteId}/lists/${config.graph.listId}/items?$expand=fields&$top=500`);
-        state.records=(data.value||[]).map(item=>{
-          const f=item.fields||{};
-          return {id:f.Title||`NC-${item.id}`,date:f.Fecha||"",title:f.Titulo||"",description:f.Descripcion||"",area:f.Area||"Sin área",issuer:f.Emisor||"",receiver:f.Receptor||"",evidence:f.Evidencias||""};
-        }).sort((a,b)=>b.date.localeCompare(a.date));
+      if (!state.account) {
+        state.records = [];
+        render();
+        return;
       }
+      if (!state.siteId || !state.listId || !Object.keys(state.columns).length) {
+        await resolveSharePoint();
+      }
+      const items = await getAllPages(
+        `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items?$expand=fields&$top=500`
+      );
+      state.records = items.map(item => {
+        const f = item.fields || {};
+        return {
+          id: String(fieldValue(f, "codigonc") || `NC-${item.id}`),
+          title: String(fieldValue(f, "titulo") || ""),
+          area: String(fieldValue(f, "area") || ""),
+          description: String(fieldValue(f, "descripcion") || ""),
+          responsible: String(fieldValue(f, "responsable") || ""),
+          person: String(fieldValue(f, "persona") || ""),
+          date: item.createdDateTime || item.lastModifiedDateTime || ""
+        };
+      }).sort((a, b) => new Date(b.date) - new Date(a.date));
+
       render();
-    } catch(e){console.error(e);toast("No se pudieron cargar los registros: "+e.message);}
+      updateNextCode();
+    } catch (error) {
+      console.error(error);
+      toast("No se pudieron cargar los registros: " + error.message);
+    }
+  }
+
+  function nextCode() {
+    const year = new Date().getFullYear();
+    const prefix = `NC-${year}-`;
+    const max = state.records.reduce((highest, record) => {
+      const code = String(record.id || "");
+      if (!code.startsWith(prefix)) return highest;
+      const number = Number(code.slice(prefix.length));
+      return Number.isFinite(number) ? Math.max(highest, number) : highest;
+    }, 0);
+    return `${prefix}${String(max + 1).padStart(4, "0")}`;
+  }
+
+  function updateNextCode() {
+    if ($("codigonc")) $("codigonc").value = nextCode();
   }
 
   function render() {
-    const records=state.records;
-    $("stat-total").textContent=records.length;
-    const month=dateISO.slice(0,7);
-    $("stat-month").textContent=records.filter(r=>r.date.startsWith(month)).length;
-    $("stat-areas").textContent=new Set(records.map(r=>r.area).filter(Boolean)).size;
-    const week=new Date(); week.setDate(week.getDate()-7);
-    $("stat-week").textContent=records.filter(r=>r.date && new Date(`${r.date}T23:59:59`)>=week).length;
-    const counts={}; records.forEach(r=>counts[r.area||"Sin área"]=(counts[r.area||"Sin área"]||0)+1);
-    const max=Math.max(1,...Object.values(counts));
-    $("area-breakdown").innerHTML=Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([name,n])=>`<div class="area-row"><div class="area-label"><span>${escapeHTML(name)}</span><strong>${n}</strong></div><div class="bar-track"><i style="width:${n/max*100}%"></i></div></div>`).join("")||'<div class="empty-state compact">Aún no hay registros.</div>';
-    $("recent-list").innerHTML=records.slice(0,4).map(r=>`<div class="recent-item"><span class="recent-mark">${escapeHTML(initials(r.issuer))}</span><div><strong>${escapeHTML(r.title)}</strong><small>${escapeHTML(r.area)} · ${dateLabel(r.date)}</small></div><span class="recent-code">${escapeHTML(r.id)}</span></div>`).join("")||'<div class="empty-state compact">Aún no hay actividad.</div>';
-    $("dashboard-table").innerHTML=records.slice(0,5).map(r=>`<tr><td><span class="code">${escapeHTML(r.id)}</span></td><td>${dateLabel(r.date)}</td><td><strong>${escapeHTML(r.title)}</strong></td><td>${escapeHTML(r.area)}</td><td>${escapeHTML(r.issuer)}</td><td>${escapeHTML(r.receiver)}</td></tr>`).join("")||'<tr><td colspan="6" class="empty-cell">Todavía no hay registros.</td></tr>';
-    const areas=[...new Set(records.map(r=>r.area).filter(Boolean))].sort();
-    $("area-filter").innerHTML='<option value="">Todas las áreas</option>'+areas.map(a=>`<option>${escapeHTML(a)}</option>`).join("");
-    const years=[...new Set(records.map(r=>r.date.slice(0,4)).filter(Boolean))].sort().reverse();
-    $("year-filter").innerHTML='<option value="">Todos los años</option>'+years.map(y=>`<option>${y}</option>`).join("");
+    const records = state.records;
+    $("stat-total").textContent = records.length;
+    const now = new Date();
+    const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    $("stat-month").textContent = records.filter(r => String(r.date).startsWith(month)).length;
+    $("stat-areas").textContent = new Set(records.map(r => r.area).filter(Boolean)).size;
+    const week = new Date();
+    week.setDate(week.getDate() - 7);
+    $("stat-week").textContent = records.filter(r => r.date && new Date(r.date) >= week).length;
+
+    const counts = {};
+    records.forEach(r => counts[r.area || "Sin área"] = (counts[r.area || "Sin área"] || 0) + 1);
+    const max = Math.max(1, ...Object.values(counts));
+    $("area-breakdown").innerHTML = Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, n]) => `<div class="area-row"><div class="area-label"><span>${escapeHTML(name)}</span><strong>${n}</strong></div><div class="bar-track"><i style="width:${n / max * 100}%"></i></div></div>`)
+      .join("") || '<div class="empty-state compact">Aún no hay registros.</div>';
+
+    $("recent-list").innerHTML = records.slice(0, 4).map(r =>
+      `<div class="recent-item"><span class="recent-mark">${escapeHTML(initials(r.person))}</span><div><strong>${escapeHTML(r.title)}</strong><small>${escapeHTML(r.area)} · ${dateLabel(r.date)}</small></div><span class="recent-code">${escapeHTML(r.id)}</span></div>`
+    ).join("") || '<div class="empty-state compact">Aún no hay actividad.</div>';
+
+    $("dashboard-table").innerHTML = records.slice(0, 5).map(r =>
+      `<tr><td><span class="code">${escapeHTML(r.id)}</span></td><td>${dateLabel(r.date)}</td><td><strong>${escapeHTML(r.title)}</strong></td><td>${escapeHTML(r.area)}</td><td>${escapeHTML(r.person)}</td><td>${escapeHTML(r.responsible)}</td></tr>`
+    ).join("") || '<tr><td colspan="6" class="empty-cell">Todavía no hay registros.</td></tr>';
+
+    const areas = [...new Set(records.map(r => r.area).filter(Boolean))].sort();
+    $("area-filter").innerHTML = '<option value="">Todas las áreas</option>' +
+      areas.map(a => `<option value="${escapeHTML(a)}">${escapeHTML(a)}</option>`).join("");
+    const years = [...new Set(records.map(r => r.date ? String(new Date(r.date).getFullYear()) : "").filter(Boolean))].sort().reverse();
+    $("year-filter").innerHTML = '<option value="">Todos los años</option>' +
+      years.map(y => `<option value="${y}">${y}</option>`).join("");
     renderTable();
   }
+
   function renderTable() {
-    const q=$("search-input").value.toLowerCase(), area=$("area-filter").value, year=$("year-filter").value;
-    const list=state.records.filter(r=>(!area||r.area===area)&&(!year||r.date.startsWith(year))&&[r.id,r.title,r.description,r.issuer,r.receiver,r.area].join(" ").toLowerCase().includes(q));
-    $("result-count").textContent=`${list.length} ${list.length===1?"registro":"registros"}`;
-    $("records-empty").classList.toggle("hidden",list.length>0);
-    $("records-table").innerHTML=list.map(r=>{
-      const evidence=Array.isArray(r.evidence)?r.evidence.join(", "):r.evidence;
-      return `<tr><td><span class="code">${escapeHTML(r.id)}</span></td><td>${dateLabel(r.date)}</td><td><strong>${escapeHTML(r.title)}</strong><small class="table-description">${escapeHTML(r.description)}</small></td><td><span class="area-pill">${escapeHTML(r.area)}</span></td><td>${escapeHTML(r.issuer)}</td><td>${escapeHTML(r.receiver)}</td><td>${evidence?`<span class="evidence-link">↗ ${escapeHTML(Array.isArray(r.evidence)?r.evidence.length+" archivo(s)":"Ver archivos")}</span>`:"—"}</td></tr>`;
-    }).join("");
+    const q = $("search-input").value.toLowerCase().trim();
+    const area = $("area-filter").value;
+    const year = $("year-filter").value;
+    const list = state.records.filter(r =>
+      (!area || r.area === area) &&
+      (!year || (r.date && String(new Date(r.date).getFullYear()) === year)) &&
+      [r.id, r.title, r.description, r.person, r.responsible, r.area].join(" ").toLowerCase().includes(q)
+    );
+    $("result-count").textContent = `${list.length} ${list.length === 1 ? "registro" : "registros"}`;
+    $("records-empty").classList.toggle("hidden", list.length > 0);
+    $("records-table").innerHTML = list.map(r =>
+      `<tr><td><span class="code">${escapeHTML(r.id)}</span></td><td>${dateLabel(r.date)}</td><td><strong>${escapeHTML(r.title)}</strong><small class="table-description">${escapeHTML(r.description)}</small></td><td><span class="area-pill">${escapeHTML(r.area)}</span></td><td>${escapeHTML(r.person)}</td><td>${escapeHTML(r.responsible)}</td></tr>`
+    ).join("");
   }
-  ["search-input","area-filter","year-filter"].forEach(id=>$(id).addEventListener("input",renderTable));
-  $("clear-filters").addEventListener("click",()=>{$("search-input").value="";$("area-filter").value="";$("year-filter").value="";renderTable();});
 
-  $("description").addEventListener("input",e=>$("description-count").textContent=e.target.value.length);
-  $("evidence").addEventListener("change",e=>{
-    state.files=Array.from(e.target.files||[]);
-    $("file-list").innerHTML=state.files.map((f,i)=>`<div class="file-item"><span class="file-type">${escapeHTML(f.name.split(".").pop().toUpperCase())}</span><span>${escapeHTML(f.name)}<small>${(f.size/1024/1024).toFixed(2)} MB</small></span><button type="button" data-remove-file="${i}" aria-label="Quitar archivo">×</button></div>`).join("");
-  });
-  $("file-list").addEventListener("click",e=>{
-    const b=e.target.closest("[data-remove-file]"); if(!b)return;
-    state.files.splice(Number(b.dataset.removeFile),1);
-    const dt=new DataTransfer();state.files.forEach(f=>dt.items.add(f));$("evidence").files=dt.files;
-    $("evidence").dispatchEvent(new Event("change"));
+  ["search-input", "area-filter", "year-filter"].forEach(id =>
+    $(id).addEventListener("input", renderTable)
+  );
+  $("clear-filters").addEventListener("click", () => {
+    $("search-input").value = "";
+    $("area-filter").value = "";
+    $("year-filter").value = "";
+    renderTable();
   });
 
-  async function uploadEvidence(recordId) {
-    const links=[];
-    for(const file of state.files) {
-      const safeName=file.name.replace(/[^\w.\-() ]/g,"_");
-      const path=`/drives/${config.graph.driveId}/root:/${config.graph.evidenceFolder}/${recordId}/${safeName}:/content`;
-      const result=await graph(path,{method:"PUT",headers:{"Content-Type":file.type||"application/octet-stream"},body:file});
-      links.push(result.webUrl||result.name);
-    }
-    return links;
-  }
-  $("nc-form").addEventListener("submit",async e=>{
-    e.preventDefault();
-    const btn=$("submit-button"), msg=$("form-message");
-    if(!e.target.reportValidity())return;
-    btn.disabled=true;btn.textContent="Guardando...";msg.textContent="";
+  $("nc-form").addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = $("submit-button");
+    const message = $("form-message");
+    if (!form.reportValidity()) return;
+
+    button.disabled = true;
+    button.textContent = "Guardando...";
+    message.textContent = "";
+
     try {
-      const record={id:`NC-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`,date:dateISO,title:$("title").value.trim(),description:$("description").value.trim(),area:$("area").value,issuer:$("issuer").value.trim(),receiver:$("receiver").value.trim(),evidence:[]};
-      if(config.demoMode) {
-        record.evidence=state.files.map(f=>f.name);
-        state.records.unshift(record);
-      } else {
-        if(!state.account) throw new Error("Inicia sesión con tu cuenta Microsoft antes de registrar.");
-        // Los archivos se guardan primero en la biblioteca de SharePoint y sus enlaces quedan en la lista.
-        if(state.files.length) record.evidence=await uploadEvidence(record.id);
-        const fields={Title:record.id,Fecha:record.date,Titulo:record.title,Descripcion:record.description,Area:record.area,Emisor:record.issuer,Receptor:record.receiver,Evidencias:record.evidence.join("\n")};
-        await graph(`/sites/${config.graph.siteId}/lists/${config.graph.listId}/items`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fields})});
-        state.records.unshift(record);
+      if (!state.account) throw new Error("Primero inicia sesión con tu cuenta Microsoft.");
+      if (!state.siteId || !state.listId || !Object.keys(state.columns).length) {
+        await resolveSharePoint();
       }
-      e.target.reset();$("date").value=dateISO;$("description-count").textContent="0";state.files=[];$("file-list").innerHTML="";
-      render();showView("dashboard");toast("No conformidad registrada correctamente.");
-    } catch(err){console.error(err);msg.textContent=err.message;toast("No se pudo guardar el registro.");}
-    finally{btn.disabled=false;btn.innerHTML='Registrar no conformidad <span>→</span>';}
+
+      const code = nextCode();
+      const values = {
+        titulo: $("title").value.trim(),
+        codigonc: code,
+        area: $("area").value.trim(),
+        descripcion: $("description").value.trim(),
+        responsable: $("responsable").value.trim(),
+        persona: $("persona").value.trim()
+      };
+
+      const fields = {};
+      for (const [key, value] of Object.entries(values)) {
+        const internalName = state.columns[key];
+        if (!internalName) throw new Error(`No está configurada la columna ${key}.`);
+        fields[internalName] = value;
+      }
+
+      const created = await graph(
+        `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fields })
+        }
+      );
+
+      state.records.unshift({
+        id: code,
+        title: values.titulo,
+        area: values.area,
+        description: values.descripcion,
+        responsible: values.responsable,
+        person: values.persona,
+        date: created?.createdDateTime || new Date().toISOString()
+      });
+
+      form.reset();
+      $("date").value = todayISO();
+      $("description-count").textContent = "0";
+      $("persona").value = state.currentUser || "";
+      updateNextCode();
+      render();
+      showView("dashboard");
+      toast(`No conformidad ${code} registrada correctamente en SharePoint.`);
+    } catch (error) {
+      console.error(error);
+      message.textContent = error.message;
+      toast("No se pudo guardar: " + error.message);
+    } finally {
+      button.disabled = false;
+      button.innerHTML = 'Registrar no conformidad <span>→</span>';
+    }
   });
 
-  (async()=>{try{await initMicrosoft();await loadRecords();}catch(e){console.error(e);toast(e.message);}})();
+  $("description").addEventListener("input", event => {
+    $("description-count").textContent = event.target.value.length;
+  });
+
+  (async () => {
+    try {
+      await initMicrosoft();
+      await loadRecords();
+      updateNextCode();
+    } catch (error) {
+      console.error(error);
+      $("connection-label").textContent = "Error de conexión";
+      toast(error.message);
+    }
+  })();
 })();
