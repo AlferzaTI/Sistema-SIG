@@ -163,7 +163,7 @@
       codigonc: ["codigonc"],
       area: ["area"],
       descripcion: ["descripcion"],
-      responsable: ["responsable"],
+      responsable: ["responsable1"],
       persona: ["personap"]
     };
     const optional = { evidencia: ["evidencias", "evidencia"] };
