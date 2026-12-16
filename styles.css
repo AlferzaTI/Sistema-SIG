@@ -1929,3 +1929,37 @@ td:first-child {
     transition-duration: .01ms !important;
   }
 }
+
+:root {
+    --primary: #641C2D;
+    --primary-hover: #873247;
+    --primary-light: #F8EDEF;
+}
+
+/* Botones principales */
+button,
+.btn-primary,
+.btn-primary:hover {
+    background-color: var(--primary);
+}
+
+/* Menú lateral */
+.sidebar {
+    background-color: var(--primary);
+}
+
+/* Elementos activos */
+.nav-item.active,
+.menu-item.active {
+    background-color: var(--primary-hover);
+}
+
+/* Enlaces */
+a {
+    color: var(--primary);
+}
+
+/* Encabezados destacados */
+.header-accent {
+    color: var(--primary);
+}
