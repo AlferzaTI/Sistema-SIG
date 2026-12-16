@@ -201,36 +201,72 @@
     }
   }
 
-  // ---------- Personas (lista de información de usuarios del sitio) ----------
+    // ---------- Personas (lista de información de usuarios del sitio) ----------
   async function loadPeople() {
     if (state.people) return state.people;
-    const uil = state.lists.find(l =>
+
+    // 1) Buscar en las listas visibles; 2) si está oculta, pedirla directamente por su nombre interno
+    let uilId = state.lists.find(l =>
       l.list?.template === "userinfo" ||
-      /^(user information list|userinfo|informacion de usuario|lista de informacion de usuario)$/.test(normalize(l.displayName)) ||
-      normalize(l.name) === "userinfo"
-    );
-    if (!uil) {
-      throw new Error("No se encontró la lista de información de usuarios del sitio.");
+      normalize(l.name) === "userinfo" ||
+      normalize(l.displayName) === "userinformationlist" ||
+      normalize(l.displayName) === "informaciondeusuario"
+    )?.id;
+
+    if (!uilId) {
+      const direct = await graph(
+        `/sites/${encodeURIComponent(state.siteId)}/lists/UserInfo?$select=id`
+      ).catch(() => null);
+      uilId = direct?.id;
     }
+    if (!uilId) {
+      throw new Error("No se pudo acceder a la lista de información de usuarios del sitio.");
+    }
+
     const items = await getAllPages(
-      `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(uil.id)}/items?$expand=fields&$top=999`
+      `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(uilId)}/items?$expand=fields&$top=999`
     );
     state.people = items.map(it => ({
       id: it.id,
-      name: String(it.fields?.Title || ""),
-      email: String(it.fields?.EMail || "")
-    })).filter(p => p.name && p.email);
+      name: String(it.fields?.Title || "").trim(),
+      email: String(it.fields?.EMail || "").trim()
+    })).filter(p => p.name);
     return state.people;
   }
 
   async function searchPeople(query) {
     const q = String(query || "").trim();
+    if (q.length < 2) return [];
     const n = normalize(q);
-    if (n.length < 2) return [];
     const people = await loadPeople();
     return people
       .filter(p => normalize(p.name).includes(n) || p.email.toLowerCase().includes(q.toLowerCase()))
       .slice(0, 10);
+  }
+
+  async function resolvePersonLookupId(inputId, label) {
+    const typed = $(inputId).value.trim();
+    if (!typed) throw new Error(`Completa el campo ${label}.`);
+    const people = await loadPeople();
+
+    // Coincidencia exacta por nombre o correo; si no, una coincidencia única parcial
+    let match = people.find(p =>
+      normalize(p.name) === normalize(typed) ||
+      p.email.toLowerCase() === typed.toLowerCase()
+    );
+    if (!match) {
+      const partial = people.filter(p => normalize(p.name).includes(normalize(typed)));
+      if (partial.length === 1) match = partial[0];
+    }
+    if (!match) {
+      const sample = people.slice(0, 5).map(p => p.name).join(", ") || "ninguna";
+      console.warn(`Personas disponibles (primeras 5): ${sample}. Total: ${people.length}`);
+      throw new Error(
+        `No se encontró a "${typed}" en ${label}. Escribe el nombre o correo exacto y elige la opción que aparece. ` +
+        `Si la persona nunca ha entrado al sitio, pide que ingrese una vez a ${config.graph.siteUrl}.`
+      );
+    }
+    return match.id;
   }
 
   async function resolvePersonLookupId(inputId, label) {
