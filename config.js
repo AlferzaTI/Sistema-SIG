@@ -12,10 +12,10 @@ window.APP_CONFIG = {
   },
   graph: {
     siteUrl: "https://alferzaholding-my.sharepoint.com/personal/soporte1_alferza_pe",
-    listName: "ListaNoConformidades"
+    listName: "ListaNoConformidades",
+    // Carpeta en la biblioteca de documentos donde se guardan las evidencias
+    evidenceFolder: "Evidencias NC"
   },
-  // Permisos de Microsoft Graph (lista, sitio y búsqueda de personas)
-  scopes: ["User.Read", "Sites.ReadWrite.All", "User.ReadBasic.All"],
-  // Permisos de SharePoint REST (adjuntos y resolución de usuarios para campos Persona/Grupo)
-  spScopes: ["https://alferzaholding-my.sharepoint.com/AllSites.Write"]
+  // Solo los permisos que ya tienen consentimiento de administrador
+  scopes: ["User.Read", "Sites.ReadWrite.All"]
 };
