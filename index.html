@@ -1,145 +1,505 @@
+
 <!doctype html>
 <html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#102a56">
-  <title>Control de No Conformidades</title>
+  <meta name="description" content="Sistema corporativo de gestión y seguimiento de no conformidades.">
+  <title>Control de No Conformidades | Gestión de Calidad</title>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
   <link rel="stylesheet" href="styles.css">
-  <style>
-    /* Estilos del bloque de evidencias (complementan styles.css) */
-    .file-drop {
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 6px; padding: 28px 20px; border: 2px dashed #b9c5da; border-radius: 14px;
-      background: #f7f9fc; cursor: pointer; text-align: center; color: #102a56;
-      transition: border-color .2s, background .2s;
-    }
-    .file-drop:hover, .file-drop.dragover { border-color: #102a56; background: #eef3fb; }
-    .file-drop input[type="file"] { display: none; }
-    .file-drop strong { font-weight: 600; }
-    .file-drop small { color: #6b7a90; }
-    .evidence-meta { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 6px; color: #6b7a90; font-size: 13px; }
-    .evidence-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-    .evidence-item {
-      display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px;
-      padding: 10px 14px; border: 1px solid #e1e7f0; border-radius: 10px; background: #fff;
-    }
-    .evidence-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: #102a56; }
-    .evidence-item small { color: #6b7a90; }
-    .evidence-remove { border: 0; background: transparent; color: #b42318; cursor: pointer; font-size: 16px; padding: 4px 8px; border-radius: 6px; }
-    .evidence-remove:hover { background: #fdecec; }
-  </style>
   <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
 </head>
+
 <body>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#" aria-label="Inicio">
-        <span class="brand-mark">NC</span>
-        <span class="brand-copy"><strong>CONTROL</strong><small>NO CONFORMIDADES</small></span>
-      </a>
-      <div class="workspace-label">GESTIÓN</div>
-      <nav class="nav">
-        <button class="nav-link active" data-view="dashboard"><span class="nav-icon">▦</span> Panel general</button>
-        <button class="nav-link" data-view="records"><span class="nav-icon">▤</span> Registros</button>
-        <button class="nav-link" data-view="new"><span class="nav-icon">＋</span> Nueva no conformidad</button>
-      </nav>
-      <div class="sidebar-bottom">
-        <div class="help-card"><span class="help-dot"></span><div><strong>Almacenamiento</strong><small id="connection-label">Conectando...</small></div></div>
-        <button class="user-card" id="login-button"><span class="avatar" id="user-avatar">U</span><span class="user-info"><strong id="user-name">Usuario</strong><small id="user-email">Inicia sesión</small></span><span class="user-more">↗</span></button>
+<div class="app-shell">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#" aria-label="Inicio">
+      <span class="brand-mark">NC</span>
+      <span class="brand-copy">
+        <strong>ALFERZA</strong>
+        <small>GESTIÓN DE CALIDAD</small>
+      </span>
+    </a>
+
+    <div class="sidebar-divider"></div>
+
+    <div class="workspace-label">MENÚ PRINCIPAL</div>
+
+    <nav class="nav">
+      <button class="nav-link active" data-view="dashboard">
+        <span class="nav-icon">▦</span>
+        <span>Panel general</span>
+        <span class="nav-arrow">›</span>
+      </button>
+
+      <button class="nav-link" data-view="records">
+        <span class="nav-icon">▤</span>
+        <span>Registros</span>
+        <span class="nav-arrow">›</span>
+      </button>
+
+      <button class="nav-link" data-view="new">
+        <span class="nav-icon">＋</span>
+        <span>Nueva no conformidad</span>
+        <span class="nav-arrow">›</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-information">
+      <div class="sidebar-info-icon">✓</div>
+      <div>
+        <strong>Gestión centralizada</strong>
+        <small>Control y seguimiento documental</small>
       </div>
-    </aside>
+    </div>
 
-    <main class="main">
-      <header class="topbar">
-        <button class="mobile-menu" id="mobile-menu" aria-label="Abrir menú">☰</button>
-        <div class="breadcrumb">Gestión documental <span>/</span> <strong id="breadcrumb-current">Panel general</strong></div>
-        <div class="top-actions"><span class="live-indicator"><i></i> SISTEMA</span><button class="icon-button" id="refresh-button" title="Actualizar">↻</button><button class="primary-button" id="top-new">＋ Nueva no conformidad</button></div>
-      </header>
+    <div class="sidebar-bottom">
+      <div class="help-card">
+        <span class="help-dot"></span>
+        <div>
+          <strong>Conexión del sistema</strong>
+          <small id="connection-label">Conectando...</small>
+        </div>
+      </div>
 
-      <section class="view active" id="view-dashboard">
-        <div class="page-heading">
-          <div><div class="eyebrow">RESUMEN EJECUTIVO</div><h1>Panel general</h1><p>Visión consolidada de las no conformidades registradas.</p></div>
-          <div class="heading-date" id="today-label"></div>
-        </div>
-        <div class="stats-grid">
-          <article class="stat-card"><div class="stat-top"><span>Total de registros</span><span class="stat-icon navy">▤</span></div><div class="stat-value" id="stat-total">0</div><div class="stat-foot">Registros en el sistema</div></article>
-          <article class="stat-card"><div class="stat-top"><span>Este mes</span><span class="stat-icon blue">◷</span></div><div class="stat-value" id="stat-month">0</div><div class="stat-foot">No conformidades registradas</div></article>
-          <article class="stat-card"><div class="stat-top"><span>Áreas involucradas</span><span class="stat-icon violet">▦</span></div><div class="stat-value" id="stat-areas">0</div><div class="stat-foot">Áreas con actividad</div></article>
-          <article class="stat-card"><div class="stat-top"><span>Últimos 7 días</span><span class="stat-icon green">↗</span></div><div class="stat-value" id="stat-week">0</div><div class="stat-foot">Nuevos registros</div></article>
-        </div>
-        <div class="content-grid">
-          <section class="panel area-panel">
-            <div class="panel-heading"><div><h2>Registros por área</h2><p>Distribución de no conformidades</p></div><span class="panel-tag">ÁREAS</span></div>
-            <div id="area-breakdown" class="area-breakdown"><div class="empty-state compact">Aún no hay registros.</div></div>
-          </section>
-          <section class="panel recent-panel">
-            <div class="panel-heading"><div><h2>Actividad reciente</h2><p>Últimos registros ingresados</p></div><button class="text-button" data-go="records">Ver todos →</button></div>
-            <div id="recent-list" class="recent-list"><div class="empty-state compact">Aún no hay actividad.</div></div>
-          </section>
-        </div>
-        <section class="panel table-panel">
-          <div class="panel-heading"><div><h2>Últimas no conformidades</h2><p>Consulta rápida de los registros recientes</p></div><button class="text-button" data-go="records">Ir a registros →</button></div>
-          <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>FECHA</th><th>TÍTULO</th><th>ÁREA</th><th>PERSONA</th><th>RESPONSABLE</th></tr></thead><tbody id="dashboard-table"></tbody></table></div>
-        </section>
-      </section>
+      <button class="user-card" id="login-button">
+        <span class="avatar" id="user-avatar">U</span>
+        <span class="user-info">
+          <strong id="user-name">Usuario</strong>
+          <small id="user-email">Inicia sesión</small>
+        </span>
+        <span class="user-more">↗</span>
+      </button>
+    </div>
+  </aside>
 
-      <section class="view" id="view-records">
-        <div class="page-heading"><div><div class="eyebrow">BASE DE DATOS</div><h1>Registros</h1><p>Busca, filtra y consulta los registros de todas las áreas.</p></div><button class="primary-button" data-go="new">＋ Registrar no conformidad</button></div>
-        <section class="panel records-panel">
-          <div class="filters">
-            <div class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Buscar por título, persona, responsable o código..."></div>
-            <select id="area-filter"><option value="">Todas las áreas</option></select>
-            <select id="year-filter"><option value="">Todos los años</option></select>
-            <button class="outline-button" id="clear-filters">Limpiar filtros</button>
+  <!-- CONTENIDO PRINCIPAL -->
+  <main class="main">
+
+    <!-- BARRA SUPERIOR -->
+    <header class="topbar">
+      <button class="mobile-menu" id="mobile-menu" aria-label="Abrir menú">☰</button>
+
+      <div class="breadcrumb">
+        <span class="breadcrumb-home">⌂</span>
+        <span>Gestión de calidad</span>
+        <span class="breadcrumb-separator">/</span>
+        <strong id="breadcrumb-current">Panel general</strong>
+      </div>
+
+      <div class="top-actions">
+        <span class="live-indicator">
+          <i></i>
+          SISTEMA ACTIVO
+        </span>
+
+        <button class="icon-button" id="refresh-button" title="Actualizar información" aria-label="Actualizar">↻</button>
+
+        <button class="primary-button" id="top-new">
+          <span>＋</span> Nueva no conformidad
+        </button>
+      </div>
+    </header>
+
+    <!-- ================================================= -->
+    <!-- PANEL GENERAL -->
+    <!-- ================================================= -->
+
+    <section class="view active" id="view-dashboard">
+
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-dot"></span> CENTRO DE CONTROL</div>
+          <h1>Panel general</h1>
+          <p>Visión consolidada del estado de las no conformidades de la organización.</p>
+        </div>
+
+        <div class="heading-date">
+          <span class="date-icon">▦</span>
+          <span id="today-label"></span>
+        </div>
+      </div>
+
+      <!-- INDICADORES -->
+      <div class="stats-grid">
+
+        <article class="stat-card stat-primary">
+          <div class="stat-top">
+            <span>Total de registros</span>
+            <span class="stat-icon navy">▤</span>
           </div>
-          <div class="table-meta"><span id="result-count">0 registros</span><span>Ordenados por fecha más reciente</span></div>
-          <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>FECHA</th><th>TÍTULO / DESCRIPCIÓN</th><th>ÁREA</th><th>PERSONA</th><th>RESPONSABLE</th></tr></thead><tbody id="records-table"></tbody></table></div>
-          <div id="records-empty" class="empty-state hidden">No se encontraron registros con esos filtros.</div>
+          <div class="stat-value" id="stat-total">0</div>
+          <div class="stat-bottom">
+            <span class="stat-indicator neutral">●</span>
+            <span>Registros en el sistema</span>
+          </div>
+          <div class="stat-decoration"></div>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-top">
+            <span>Este mes</span>
+            <span class="stat-icon blue">◷</span>
+          </div>
+          <div class="stat-value" id="stat-month">0</div>
+          <div class="stat-bottom">
+            <span class="stat-indicator blue-indicator">↗</span>
+            <span>No conformidades registradas</span>
+          </div>
+          <div class="stat-decoration blue-decoration"></div>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-top">
+            <span>Áreas involucradas</span>
+            <span class="stat-icon violet">▦</span>
+          </div>
+          <div class="stat-value" id="stat-areas">0</div>
+          <div class="stat-bottom">
+            <span class="stat-indicator violet-indicator">◆</span>
+            <span>Áreas con actividad</span>
+          </div>
+          <div class="stat-decoration violet-decoration"></div>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-top">
+            <span>Últimos 7 días</span>
+            <span class="stat-icon green">↗</span>
+          </div>
+          <div class="stat-value" id="stat-week">0</div>
+          <div class="stat-bottom">
+            <span class="stat-indicator green-indicator">●</span>
+            <span>Nuevos registros</span>
+          </div>
+          <div class="stat-decoration green-decoration"></div>
+        </article>
+
+      </div>
+
+      <!-- DISTRIBUCIÓN Y ACTIVIDAD -->
+      <div class="content-grid">
+
+        <section class="panel area-panel">
+          <div class="panel-heading">
+            <div>
+              <div class="section-overline">DISTRIBUCIÓN</div>
+              <h2>Registros por área</h2>
+              <p>Concentración de no conformidades por departamento.</p>
+            </div>
+            <span class="panel-tag">ÁREAS</span>
+          </div>
+
+          <div id="area-breakdown" class="area-breakdown">
+            <div class="empty-state compact">Aún no hay registros.</div>
+          </div>
         </section>
+
+        <section class="panel recent-panel">
+          <div class="panel-heading">
+            <div>
+              <div class="section-overline">SEGUIMIENTO</div>
+              <h2>Actividad reciente</h2>
+              <p>Últimos registros ingresados al sistema.</p>
+            </div>
+            <button class="text-button" data-go="records">Ver todos <span>→</span></button>
+          </div>
+
+          <div id="recent-list" class="recent-list">
+            <div class="empty-state compact">Aún no hay actividad.</div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- TABLA RECIENTE -->
+      <section class="panel table-panel">
+        <div class="panel-heading">
+          <div>
+            <div class="section-overline">ACTUALIZACIONES</div>
+            <h2>Últimas no conformidades</h2>
+            <p>Consulta rápida de los registros más recientes.</p>
+          </div>
+
+          <button class="text-button" data-go="records">Ver todos los registros <span>→</span></button>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>CÓDIGO</th>
+                <th>FECHA</th>
+                <th>TÍTULO</th>
+                <th>ÁREA</th>
+                <th>PERSONA</th>
+                <th>RESPONSABLE</th>
+              </tr>
+            </thead>
+            <tbody id="dashboard-table"></tbody>
+          </table>
+        </div>
       </section>
 
-      <section class="view" id="view-new">
-        <div class="page-heading"><div><div class="eyebrow">FORMULARIO DE REGISTRO</div><h1>Nueva no conformidad</h1><p>Completa la información para registrar la no conformidad en SharePoint.</p></div><span class="required-note">* Campos obligatorios</span></div>
-        <form id="nc-form" class="form-layout">
-          <section class="panel form-panel">
-            <div class="form-section-title"><span class="section-number">01</span><div><h2>Información del registro</h2><p>Completa los datos de identificación de la no conformidad.</p></div></div>
-            <div class="form-grid">
-              <label class="field"><span>Persona <b>*</b></span><input id="persona" name="persona" maxlength="160" placeholder="Escribe y elige de la lista" list="people-options" autocomplete="off" required><small>Busca a la persona en Microsoft 365.</small></label>
-              <label class="field"><span>Responsable <b>*</b></span><input id="responsable" name="responsable" maxlength="160" placeholder="Escribe y elige de la lista" list="people-options" autocomplete="off" required><small>Busca al responsable en Microsoft 365.</small></label>
-              <label class="field"><span>Área involucrada <b>*</b></span><select id="area" name="area" required><option value="">Selecciona un área</option><option>Administración</option><option>Comercial</option><option>Contabilidad</option><option>Operaciones</option><option>Recursos Humanos</option><option>Seguridad y Salud</option><option>Tecnología de Información</option><option>Logística</option><option>Proyectos</option><option>Otra</option></select></label>
-              <label class="field"><span>Código NC</span><input id="codigonc" name="codigonc" readonly placeholder="Se genera automáticamente"><small>Se asigna automáticamente al registrar.</small></label>
-              <label class="field"><span>Fecha de registro</span><input id="date" name="date" type="date" readonly><small>Se asigna automáticamente.</small></label>
-            </div>
-            <datalist id="people-options"></datalist>
-          </section>
-          <section class="panel form-panel">
-            <div class="form-section-title"><span class="section-number">02</span><div><h2>Detalle de la no conformidad</h2><p>Describe el hecho de forma clara y concreta.</p></div></div>
-            <label class="field full"><span>Título <b>*</b></span><input id="title" name="title" maxlength="160" placeholder="Ej. Incumplimiento en el procedimiento de..." required></label>
-            <label class="field full"><span>Descripción <b>*</b></span><textarea id="description" name="description" rows="5" maxlength="5000" placeholder="Describe qué ocurrió, dónde se identificó y cuál es la situación observada..." required></textarea><small class="char-count"><span id="description-count">0</span> / 5000 caracteres</small></label>
-          </section>
-          <section class="panel form-panel">
-            <div class="form-section-title"><span class="section-number">03</span><div><h2>Evidencia</h2><p>Adjunta fotos, documentos o capturas que respalden la no conformidad (opcional).</p></div></div>
-            <label class="file-drop" id="file-drop">
-              <input id="evidence" type="file" multiple>
-              <strong>Arrastra los archivos aquí o haz clic para seleccionarlos</strong>
-              <small>Máximo 10 archivos · 25 MB por archivo</small>
-            </label>
-            <div class="evidence-meta"><span>Archivos seleccionados</span><small id="evidence-count">0 / 10 archivos</small></div>
-            <ul id="evidence-list" class="evidence-list"></ul>
-          </section>
-          <div class="form-footer"><span>Verifica los datos antes de guardar en SharePoint.</span><div><button type="button" class="outline-button" id="cancel-form">Cancelar</button><button type="submit" class="primary-button" id="submit-button">Registrar no conformidad <span>→</span></button></div></div>
-          <p id="form-message" class="form-message" role="status"></p>
-        </form>
+    </section>
+
+    <!-- ================================================= -->
+    <!-- REGISTROS -->
+    <!-- ================================================= -->
+
+    <section class="view" id="view-records">
+
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-dot"></span> GESTIÓN DOCUMENTAL</div>
+          <h1>Registros</h1>
+          <p>Administra, busca y consulta las no conformidades de todas las áreas.</p>
+        </div>
+
+        <button class="primary-button" data-go="new">
+          <span>＋</span> Registrar no conformidad
+        </button>
+      </div>
+
+      <section class="panel records-panel">
+
+        <div class="records-title">
+          <div class="records-title-icon">▤</div>
+          <div>
+            <h2>Base de registros</h2>
+            <p>Consulta y filtra la información almacenada.</p>
+          </div>
+        </div>
+
+        <div class="filters">
+
+          <div class="search-box">
+            <span>⌕</span>
+            <input id="search-input" type="search" placeholder="Buscar por título, persona, responsable o código...">
+          </div>
+
+          <select id="area-filter">
+            <option value="">Todas las áreas</option>
+          </select>
+
+          <select id="year-filter">
+            <option value="">Todos los años</option>
+          </select>
+
+          <button class="outline-button" id="clear-filters">
+            <span>↺</span> Limpiar filtros
+          </button>
+
+        </div>
+
+        <div class="table-meta">
+          <span id="result-count">0 registros</span>
+          <span class="table-order">Ordenados por fecha más reciente</span>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>CÓDIGO</th>
+                <th>FECHA</th>
+                <th>TÍTULO / DESCRIPCIÓN</th>
+                <th>ÁREA</th>
+                <th>PERSONA</th>
+                <th>RESPONSABLE</th>
+              </tr>
+            </thead>
+            <tbody id="records-table"></tbody>
+          </table>
+        </div>
+
+        <div id="records-empty" class="empty-state hidden">
+          <div class="empty-icon">⌕</div>
+          <strong>No se encontraron registros</strong>
+          <p>Intenta modificar los filtros de búsqueda.</p>
+        </div>
+
       </section>
-      <footer class="footer"><span>Control de No Conformidades</span><span>Registro centralizado · Microsoft 365</span></footer>
-    </main>
-  </div>
-  <div class="toast" id="toast" role="status"></div>
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+    </section>
+
+    <!-- ================================================= -->
+    <!-- NUEVA NO CONFORMIDAD -->
+    <!-- ================================================= -->
+
+    <section class="view" id="view-new">
+
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-dot"></span> NUEVO REGISTRO</div>
+          <h1>Nueva no conformidad</h1>
+          <p>Completa los datos para registrar una nueva incidencia en el sistema.</p>
+        </div>
+
+        <span class="required-note"><b>*</b> Campos obligatorios</span>
+      </div>
+
+      <form id="nc-form" class="form-layout">
+
+        <!-- SECCIÓN 01 -->
+        <section class="panel form-panel">
+
+          <div class="form-section-title">
+            <span class="section-number">01</span>
+            <div>
+              <h2>Información del registro</h2>
+              <p>Datos de identificación y asignación de la no conformidad.</p>
+            </div>
+            <span class="section-status">IDENTIFICACIÓN</span>
+          </div>
+
+          <div class="form-grid">
+
+            <label class="field">
+              <span>Persona involucrada <b>*</b></span>
+              <input id="persona" name="persona" maxlength="160" placeholder="Escribe y elige de la lista" list="people-options" autocomplete="off" required>
+              <small>Busca a la persona en Microsoft 365.</small>
+            </label>
+
+            <label class="field">
+              <span>Responsable asignado <b>*</b></span>
+              <input id="responsable" name="responsable" maxlength="160" placeholder="Escribe y elige de la lista" list="people-options" autocomplete="off" required>
+              <small>Busca al responsable en Microsoft 365.</small>
+            </label>
+
+            <label class="field">
+              <span>Área involucrada <b>*</b></span>
+              <select id="area" name="area" required>
+                <option value="">Selecciona un área</option>
+                <option>Administración</option>
+                <option>Comercial</option>
+                <option>Contabilidad</option>
+                <option>Operaciones</option>
+                <option>Recursos Humanos</option>
+                <option>Seguridad y Salud</option>
+                <option>Tecnología de Información</option>
+                <option>Logística</option>
+                <option>Proyectos</option>
+                <option>Otra</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Código NC</span>
+              <input id="codigonc" name="codigonc" readonly placeholder="Generación automática">
+              <small>Se asigna automáticamente al registrar.</small>
+            </label>
+
+            <label class="field">
+              <span>Fecha de registro</span>
+              <input id="date" name="date" type="date" readonly>
+              <small>Fecha asignada automáticamente.</small>
+            </label>
+
+          </div>
+
+          <datalist id="people-options"></datalist>
+        </section>
+
+        <!-- SECCIÓN 02 -->
+        <section class="panel form-panel">
+
+          <div class="form-section-title">
+            <span class="section-number">02</span>
+            <div>
+              <h2>Detalle de la no conformidad</h2>
+              <p>Describe el hecho identificado y proporciona el contexto necesario.</p>
+            </div>
+            <span class="section-status">DESCRIPCIÓN</span>
+          </div>
+
+          <label class="field full">
+            <span>Título de la no conformidad <b>*</b></span>
+            <input id="title" name="title" maxlength="160" placeholder="Ej. Incumplimiento en el procedimiento de..." required>
+          </label>
+
+          <label class="field full">
+            <span>Descripción detallada <b>*</b></span>
+            <textarea id="description" name="description" rows="6" maxlength="5000" placeholder="Describe qué ocurrió, dónde se identificó, cuál es la situación observada y cualquier información relevante..." required></textarea>
+
+            <div class="textarea-footer">
+              <small>Proporciona una descripción clara y objetiva.</small>
+              <small class="char-count"><span id="description-count">0</span> / 5000 caracteres</small>
+            </div>
+          </label>
+
+        </section>
+
+        <!-- SECCIÓN 03 -->
+        <section class="panel form-panel">
+
+          <div class="form-section-title">
+            <span class="section-number">03</span>
+            <div>
+              <h2>Evidencias y documentación</h2>
+              <p>Adjunta archivos que respalden la no conformidad identificada.</p>
+            </div>
+            <span class="section-status">OPCIONAL</span>
+          </div>
+
+          <label class="file-drop" id="file-drop">
+            <input id="evidence" type="file" multiple>
+            <span class="upload-icon">↑</span>
+            <strong>Arrastra tus archivos aquí</strong>
+            <span class="upload-subtitle">o haz clic para seleccionar desde tu equipo</span>
+            <small>Máximo 10 archivos · 25 MB por archivo</small>
+          </label>
+
+          <div class="evidence-meta">
+            <span>Archivos seleccionados</span>
+            <small id="evidence-count">0 / 10 archivos</small>
+          </div>
+
+          <ul id="evidence-list" class="evidence-list"></ul>
+
+        </section>
+
+        <!-- ACCIONES -->
+        <div class="form-footer">
+          <div class="form-footer-note">
+            <span class="footer-check">✓</span>
+            Verifica los datos antes de guardar en SharePoint.
+          </div>
+
+          <div>
+            <button type="button" class="outline-button" id="cancel-form">Cancelar</button>
+            <button type="submit" class="primary-button" id="submit-button">
+              Registrar no conformidad <span>→</span>
+            </button>
+          </div>
+        </div>
+
+        <p id="form-message" class="form-message" role="status"></p>
+
+      </form>
+    </section>
+
+    <!-- FOOTER -->
+    <footer class="footer">
+      <span>© 2026 <strong>ALFERZA</strong> · Control de No Conformidades</span>
+      <span>Gestión de calidad <i></i> Microsoft 365</span>
+    </footer>
+
+  </main>
+</div>
+
+<!-- NOTIFICACIONES -->
+<div class="toast" id="toast" role="status"></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+
 </body>
 </html>
