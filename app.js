@@ -5,17 +5,19 @@
   const config = window.APP_CONFIG;
   const MAX_FILES = 10;
   const MAX_FILE_MB = 25;
+  const SIMPLE_UPLOAD_MAX = 4 * 1024 * 1024;   // Graph: subida simple hasta 4 MB
+  const CHUNK_SIZE = 5 * 1024 * 1024;          // múltiplo de 320 KiB
 
   const state = {
     records: [],
     account: null,
     siteId: null,
     listId: null,
+    lists: [],
     columns: {},
-    msal: null,
     currentUser: "",
-    people: new Map(),   // displayName -> { displayName, upn }
-    evidence: []         // File[]
+    people: null,      // cache de la lista de información de usuarios
+    evidence: []       // File[]
   };
 
   const todayISO = () => {
@@ -40,6 +42,7 @@
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
+  const encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
   const toast = (message) => {
     const el = $("toast");
     if (!el) return;
@@ -94,9 +97,9 @@
   let msalApp = null;
 
   // ---------- Tokens ----------
-  async function getToken(scopes = config.scopes) {
+  async function getToken() {
     if (!state.account) throw new Error("Inicia sesión con tu cuenta Microsoft.");
-    const request = { scopes, account: state.account };
+    const request = { scopes: config.scopes, account: state.account };
     try {
       const result = await msalApp.acquireTokenSilent(request);
       return result.accessToken;
@@ -113,7 +116,7 @@
 
   // ---------- Microsoft Graph ----------
   async function graph(path, options = {}) {
-    const token = await getToken(config.scopes);
+    const token = await getToken();
     const url = path.startsWith("https://")
       ? path
       : `https://graph.microsoft.com/v1.0${path}`;
@@ -131,27 +134,6 @@
     if (!response.ok) {
       const detail = data?.error?.message || raw || response.statusText;
       throw new Error(`Microsoft Graph (${response.status}): ${detail}`);
-    }
-    return data;
-  }
-
-  // ---------- SharePoint REST (adjuntos y ensureuser) ----------
-  async function spRequest(path, options = {}) {
-    const token = await getToken(config.spScopes);
-    const response = await fetch(`${config.graph.siteUrl}/_api${path}`, {
-      ...options,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/json;odata=nometadata",
-        ...(options.headers || {})
-      }
-    });
-    const raw = await response.text();
-    let data = null;
-    try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
-    if (!response.ok) {
-      const detail = data?.error?.message?.value || data?.error?.message || raw || response.statusText;
-      throw new Error(`SharePoint (${response.status}): ${detail}`);
     }
     return data;
   }
@@ -174,8 +156,9 @@
     state.siteId = site.id;
 
     const lists = await getAllPages(
-      `/sites/${encodeURIComponent(state.siteId)}/lists?$select=id,displayName&$top=200`
+      `/sites/${encodeURIComponent(state.siteId)}/lists?$select=id,displayName,name,list&$top=200`
     );
+    state.lists = lists;
     const wantedList = normalize(config.graph.listName);
     const list = lists.find(item => normalize(item.displayName) === wantedList);
     if (!list) {
@@ -195,6 +178,8 @@
       responsable: ["responsable"],
       persona: ["persona"]
     };
+    // Opcional: columna de texto donde se guarda el enlace a la carpeta de evidencias
+    const optional = { evidencia: ["evidencias", "evidencia"] };
 
     for (const [key, candidates] of Object.entries(aliases)) {
       const column = columns.find(c =>
@@ -207,46 +192,56 @@
       }
       state.columns[key] = column.name;
     }
+    for (const [key, candidates] of Object.entries(optional)) {
+      const column = columns.find(c =>
+        candidates.includes(normalize(c.displayName)) ||
+        candidates.includes(normalize(c.name))
+      );
+      state.columns[key] = column ? column.name : null;
+    }
   }
 
-  // ---------- Personas (Persona / Responsable son columnas de tipo Persona o Grupo) ----------
-  async function searchPeople(query) {
-    const q = String(query || "").trim().replace(/"/g, "");
-    if (q.length < 2) return [];
-    const search = encodeURIComponent(`"displayName:${q}"`);
-    const data = await graph(
-      `/users?$search=${search}&$select=displayName,userPrincipalName,mail&$top=10`,
-      { headers: { ConsistencyLevel: "eventual" } }
+  // ---------- Personas (lista de información de usuarios del sitio) ----------
+  async function loadPeople() {
+    if (state.people) return state.people;
+    const uil = state.lists.find(l =>
+      l.list?.template === "userinfo" ||
+      /^(user information list|userinfo|informacion de usuario|lista de informacion de usuario)$/.test(normalize(l.displayName)) ||
+      normalize(l.name) === "userinfo"
     );
-    return (data?.value || [])
-      .map(u => ({ displayName: u.displayName || "", upn: u.userPrincipalName || u.mail || "" }))
-      .filter(u => u.displayName && u.upn);
+    if (!uil) {
+      throw new Error("No se encontró la lista de información de usuarios del sitio.");
+    }
+    const items = await getAllPages(
+      `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(uil.id)}/items?$expand=fields&$top=999`
+    );
+    state.people = items.map(it => ({
+      id: it.id,
+      name: String(it.fields?.Title || ""),
+      email: String(it.fields?.EMail || "")
+    })).filter(p => p.name && p.email);
+    return state.people;
   }
 
-  async function ensureUserId(upn) {
-    const data = await spRequest("/web/ensureuser", {
-      method: "POST",
-      headers: { "Content-Type": "application/json;odata=nometadata" },
-      body: JSON.stringify({ logonName: `i:0#.f|membership|${upn}` })
-    });
-    const id = data?.Id ?? data?.id;
-    if (!id) throw new Error(`No se pudo resolver el usuario ${upn} en SharePoint.`);
-    return id;
+  async function searchPeople(query) {
+    const q = String(query || "").trim();
+    const n = normalize(q);
+    if (n.length < 2) return [];
+    const people = await loadPeople();
+    return people
+      .filter(p => normalize(p.name).includes(n) || p.email.toLowerCase().includes(q.toLowerCase()))
+      .slice(0, 10);
   }
 
   async function resolvePersonLookupId(inputId, label) {
     const name = $(inputId).value.trim();
     if (!name) throw new Error(`Completa el campo ${label}.`);
-    let person = state.people.get(name);
-    if (!person) {
-      const matches = await searchPeople(name);
-      person = matches.find(p => normalize(p.displayName) === normalize(name));
-      if (person) state.people.set(person.displayName, person);
-    }
-    if (!person) {
+    const people = await loadPeople();
+    const match = people.find(p => normalize(p.name) === normalize(name));
+    if (!match) {
       throw new Error(`Selecciona a "${name}" de la lista de ${label} (escribe el nombre y elige una opción).`);
     }
-    return ensureUserId(person.upn);
+    return match.id;
   }
 
   let peopleTimer = null;
@@ -256,9 +251,8 @@
     peopleTimer = setTimeout(async () => {
       try {
         const results = await searchPeople(q);
-        results.forEach(p => state.people.set(p.displayName, p));
         $("people-options").innerHTML = results.map(p =>
-          `<option value="${escapeHTML(p.displayName)}" label="${escapeHTML(p.upn)}"></option>`
+          `<option value="${escapeHTML(p.name)}" label="${escapeHTML(p.email)}"></option>`
         ).join("");
       } catch (error) {
         console.warn("Búsqueda de personas:", error.message);
@@ -299,8 +293,6 @@
 
     const me = await graph("/me?$select=displayName,mail,userPrincipalName");
     state.currentUser = me.displayName || state.account.name || me.mail || state.account.username;
-    const currentUpn = me.userPrincipalName || me.mail || state.account.username;
-    state.people.set(state.currentUser, { displayName: state.currentUser, upn: currentUpn });
     if ($("persona") && !$("persona").value.trim()) $("persona").value = state.currentUser;
 
     await resolveSharePoint();
@@ -319,7 +311,7 @@
 
   function fieldValue(fields, key) {
     const internalName = state.columns[key];
-    return fields?.[internalName] ?? "";
+    return internalName ? (fields?.[internalName] ?? "") : "";
   }
 
   async function loadRecords() {
@@ -486,18 +478,68 @@
     renderEvidence();
   });
 
-  async function uploadAttachment(itemId, file) {
-    // Caracteres especiales en el nombre deben escaparse dentro de la función OData
-    const safeName = encodeURIComponent(file.name)
-      .replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
-    await spRequest(
-      `/web/lists(guid'${state.listId}')/items(${itemId})/AttachmentFiles/add(FileName='${safeName}')`,
-      {
+  async function ensureFolder(parent, name) {
+    const ref = parent ? `root:/${encodePath(parent)}:` : "root";
+    try {
+      await graph(`/sites/${encodeURIComponent(state.siteId)}/drive/${ref}/children`, {
         method: "POST",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: file
+        body: JSON.stringify({ name, folder: {}, "@microsoft.graph.conflictBehavior": "fail" })
+      });
+    } catch (error) {
+      // 409 = la carpeta ya existe; es correcto seguir
+      if (!String(error.message).includes("(409)")) throw error;
+    }
+  }
+
+  async function uploadFile(folderPath, file) {
+    const itemPath = `root:/${encodePath(folderPath)}/${encodeURIComponent(file.name)}`;
+    const base = `/sites/${encodeURIComponent(state.siteId)}/drive/${itemPath}`;
+
+    if (file.size <= SIMPLE_UPLOAD_MAX) {
+      await graph(`${base}:/content`, { method: "PUT", body: file });
+      return;
+    }
+
+    // Archivos grandes: sesión de carga por fragmentos
+    const session = await graph(`${base}:/createUploadSession`, {
+      method: "POST",
+      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } })
+    });
+    for (let start = 0; start < file.size; start += CHUNK_SIZE) {
+      const end = Math.min(start + CHUNK_SIZE, file.size) - 1;
+      const response = await fetch(session.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Range": `bytes ${start}-${end}/${file.size}` },
+        body: file.slice(start, end + 1)
+      });
+      if (!response.ok && response.status !== 202) {
+        throw new Error(`Subida fallida (${response.status})`);
       }
+    }
+  }
+
+  // Sube todas las evidencias a Evidencias NC/<código>/ y devuelve el enlace a la carpeta
+  async function uploadEvidenceFolder(code, files) {
+    const root = config.graph.evidenceFolder;
+    const folder = `${root}/${code}`;
+    const errors = [];
+
+    await ensureFolder(null, root);
+    await ensureFolder(root, code);
+
+    for (const file of files) {
+      try {
+        await uploadFile(folder, file);
+      } catch (error) {
+        console.error(error);
+        errors.push(`${file.name}: ${error.message}`);
+      }
+    }
+
+    const info = await graph(
+      `/sites/${encodeURIComponent(state.siteId)}/drive/root:/${encodePath(folder)}?$select=webUrl`
     );
+    return { url: info?.webUrl || "", errors };
   }
 
   // ---------- Registro ----------
@@ -550,14 +592,25 @@
         }
       );
 
-      // Adjuntos de evidencia
+      // Evidencias
       const failedFiles = [];
-      for (const file of state.evidence) {
+      if (state.evidence.length) {
         try {
-          await uploadAttachment(created.id, file);
+          const { url, errors } = await uploadEvidenceFolder(code, state.evidence);
+          failedFiles.push(...errors);
+          if (url && state.columns.evidencia) {
+            await graph(
+              `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items/${created.id}/fields`,
+              {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ [state.columns.evidencia]: url })
+              }
+            );
+          }
         } catch (error) {
           console.error(error);
-          failedFiles.push(`${file.name}: ${error.message}`);
+          failedFiles.push(`Evidencias: ${error.message}`);
         }
       }
 
@@ -582,9 +635,10 @@
       showView("dashboard");
 
       if (failedFiles.length) {
-        const msg = `No conformidad ${code} registrada, pero no se pudieron adjuntar: ${failedFiles.join(" | ")}`;
-        message.textContent = msg;
-        toast("Registro guardado con errores en adjuntos. Revisa la consola.");
+        message.textContent = `No conformidad ${code} registrada, pero hubo errores con las evidencias: ${failedFiles.join(" | ")}`;
+        toast("Registro guardado con errores en evidencias. Revisa la consola.");
+      } else if (!state.columns.evidencia) {
+        toast(`No conformidad ${code} registrada. Agrega la columna "Evidencias" para guardar el enlace.`);
       } else {
         toast(`No conformidad ${code} registrada correctamente en SharePoint.`);
       }
