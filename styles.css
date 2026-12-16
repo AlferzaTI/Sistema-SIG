@@ -5,13 +5,13 @@
    ========================================================= */
 
 :root {
-  --navy: #102a56;
-  --navy-dark: #0a1d3c;
-  --navy-light: #1c4278;
-  --blue: #2878df;
-  --blue-dark: #1763c0;
-  --blue-soft: #edf4ff;
-  --blue-pale: #f5f8ff;
+  --navy: #641C2D;
+  --navy-dark: #481321;
+  --navy-light: #873247;
+  --blue: #641C2D;
+  --blue-dark: #481321;
+  --blue-soft: #F8EDEF;
+  --blue-pale: #FCF6F7;
 
   --ink: #172b4d;
   --text: #34445d;
@@ -31,8 +31,8 @@
   --violet: #8063d7;
   --violet-soft: #f2efff;
 
-  --shadow: 0 4px 16px rgba(19, 43, 79, .045);
-  --shadow-hover: 0 12px 28px rgba(19, 43, 79, .09);
+  --shadow: 0 4px 16px rgba(100, 28, 45, .045);
+  --shadow-hover: 0 12px 28px rgba(100, 28, 45, .09);
   --radius: 13px;
   --transition: .22s ease;
 }
@@ -83,7 +83,7 @@ textarea:focus-visible {
 
 .sidebar {
   width: 258px;
-  background: linear-gradient(165deg, #102a56 0%, #0b2144 65%, #091b37 100%);
+  background: linear-gradient(165deg, #641C2D 0%, #531727 65%, #481321 100%);
   color: white;
   position: fixed;
   inset: 0 auto 0 0;
@@ -410,9 +410,9 @@ textarea:focus-visible {
 }
 
 .primary-button {
-  background: linear-gradient(135deg, #17447f, #102a56);
+  background: linear-gradient(135deg, #873247, #641C2D);
   color: white;
-  border: 1px solid #102a56;
+  border: 1px solid #641C2D;
   border-radius: 8px;
   padding: 11px 16px;
   font-weight: 700;
@@ -426,8 +426,8 @@ textarea:focus-visible {
 }
 
 .primary-button:hover {
-  background: linear-gradient(135deg, #235b9e, #183b70);
-  box-shadow: 0 7px 16px #102a5630;
+  background: linear-gradient(135deg, #9B4055, #873247);
+  box-shadow: 0 7px 16px #641C2D30;
   transform: translateY(-2px);
 }
 
@@ -560,8 +560,8 @@ textarea:focus-visible {
 }
 
 .stat-primary {
-  background: linear-gradient(140deg, #102a56, #1c477e);
-  border-color: #102a56;
+  background: linear-gradient(140deg, #641C2D, #873247);
+  border-color: #641C2D;
 }
 
 .stat-primary .stat-top {
@@ -1930,36 +1930,3 @@ td:first-child {
   }
 }
 
-:root {
-    --primary: #641C2D;
-    --primary-hover: #873247;
-    --primary-light: #F8EDEF;
-}
-
-/* Botones principales */
-button,
-.btn-primary,
-.btn-primary:hover {
-    background-color: var(--primary);
-}
-
-/* Menú lateral */
-.sidebar {
-    background-color: var(--primary);
-}
-
-/* Elementos activos */
-.nav-item.active,
-.menu-item.active {
-    background-color: var(--primary-hover);
-}
-
-/* Enlaces */
-a {
-    color: var(--primary);
-}
-
-/* Encabezados destacados */
-.header-accent {
-    color: var(--primary);
-}
