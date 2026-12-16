@@ -158,13 +158,13 @@
       `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/columns?$select=name,displayName&$top=200`
     );
 
-    const aliases = {
+        const aliases = {
       titulo: ["titulo", "title"],
       codigonc: ["codigonc"],
       area: ["area"],
       descripcion: ["descripcion"],
       responsable: ["responsable"],
-      persona: ["persona"]
+      persona: ["personap"]
     };
     const optional = { evidencia: ["evidencias", "evidencia"] };
 
