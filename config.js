@@ -12,7 +12,7 @@ window.APP_CONFIG = {
   },
   graph: {
     siteUrl: "https://alferzaholding.sharepoint.com/sites/TI",
-    listName: "NoConformidades"
+    listName: "ListaNoConformidades"
   },
   scopes: ["User.Read", "Sites.ReadWrite.All"]
 };
