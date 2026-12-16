@@ -3,6 +3,9 @@
 
   const $ = (id) => document.getElementById(id);
   const config = window.APP_CONFIG;
+  const MAX_FILES = 10;
+  const MAX_FILE_MB = 25;
+
   const state = {
     records: [],
     account: null,
@@ -10,7 +13,9 @@
     listId: null,
     columns: {},
     msal: null,
-    currentUser: ""
+    currentUser: "",
+    people: new Map(),   // displayName -> { displayName, upn }
+    evidence: []         // File[]
   };
 
   const todayISO = () => {
@@ -30,12 +35,26 @@
     const d = new Date(value);
     return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("es-PE");
   };
+  const formatSize = (bytes) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
   const toast = (message) => {
     const el = $("toast");
     if (!el) return;
     el.textContent = message;
     el.classList.add("show");
     setTimeout(() => el.classList.remove("show"), 3800);
+  };
+  // Valor de un campo Persona/Grupo: puede venir como texto, objeto o arreglo
+  const personName = (value) => {
+    if (value === null || value === undefined) return "";
+    if (Array.isArray(value)) return value.map(personName).filter(Boolean).join(", ");
+    if (typeof value === "object") {
+      return String(value.LookupValue || value.displayName || value.Title || value.title || value.email || "");
+    }
+    return String(value);
   };
 
   $("date").value = todayISO();
@@ -74,9 +93,10 @@
 
   let msalApp = null;
 
-  async function getToken() {
+  // ---------- Tokens ----------
+  async function getToken(scopes = config.scopes) {
     if (!state.account) throw new Error("Inicia sesión con tu cuenta Microsoft.");
-    const request = { scopes: config.scopes, account: state.account };
+    const request = { scopes, account: state.account };
     try {
       const result = await msalApp.acquireTokenSilent(request);
       return result.accessToken;
@@ -91,8 +111,9 @@
     }
   }
 
+  // ---------- Microsoft Graph ----------
   async function graph(path, options = {}) {
-    const token = await getToken();
+    const token = await getToken(config.scopes);
     const url = path.startsWith("https://")
       ? path
       : `https://graph.microsoft.com/v1.0${path}`;
@@ -110,6 +131,27 @@
     if (!response.ok) {
       const detail = data?.error?.message || raw || response.statusText;
       throw new Error(`Microsoft Graph (${response.status}): ${detail}`);
+    }
+    return data;
+  }
+
+  // ---------- SharePoint REST (adjuntos y ensureuser) ----------
+  async function spRequest(path, options = {}) {
+    const token = await getToken(config.spScopes);
+    const response = await fetch(`${config.graph.siteUrl}/_api${path}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json;odata=nometadata",
+        ...(options.headers || {})
+      }
+    });
+    const raw = await response.text();
+    let data = null;
+    try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+    if (!response.ok) {
+      const detail = data?.error?.message?.value || data?.error?.message || raw || response.statusText;
+      throw new Error(`SharePoint (${response.status}): ${detail}`);
     }
     return data;
   }
@@ -167,6 +209,66 @@
     }
   }
 
+  // ---------- Personas (Persona / Responsable son columnas de tipo Persona o Grupo) ----------
+  async function searchPeople(query) {
+    const q = String(query || "").trim().replace(/"/g, "");
+    if (q.length < 2) return [];
+    const search = encodeURIComponent(`"displayName:${q}"`);
+    const data = await graph(
+      `/users?$search=${search}&$select=displayName,userPrincipalName,mail&$top=10`,
+      { headers: { ConsistencyLevel: "eventual" } }
+    );
+    return (data?.value || [])
+      .map(u => ({ displayName: u.displayName || "", upn: u.userPrincipalName || u.mail || "" }))
+      .filter(u => u.displayName && u.upn);
+  }
+
+  async function ensureUserId(upn) {
+    const data = await spRequest("/web/ensureuser", {
+      method: "POST",
+      headers: { "Content-Type": "application/json;odata=nometadata" },
+      body: JSON.stringify({ logonName: `i:0#.f|membership|${upn}` })
+    });
+    const id = data?.Id ?? data?.id;
+    if (!id) throw new Error(`No se pudo resolver el usuario ${upn} en SharePoint.`);
+    return id;
+  }
+
+  async function resolvePersonLookupId(inputId, label) {
+    const name = $(inputId).value.trim();
+    if (!name) throw new Error(`Completa el campo ${label}.`);
+    let person = state.people.get(name);
+    if (!person) {
+      const matches = await searchPeople(name);
+      person = matches.find(p => normalize(p.displayName) === normalize(name));
+      if (person) state.people.set(person.displayName, person);
+    }
+    if (!person) {
+      throw new Error(`Selecciona a "${name}" de la lista de ${label} (escribe el nombre y elige una opción).`);
+    }
+    return ensureUserId(person.upn);
+  }
+
+  let peopleTimer = null;
+  function onPeopleInput(event) {
+    clearTimeout(peopleTimer);
+    const q = event.target.value;
+    peopleTimer = setTimeout(async () => {
+      try {
+        const results = await searchPeople(q);
+        results.forEach(p => state.people.set(p.displayName, p));
+        $("people-options").innerHTML = results.map(p =>
+          `<option value="${escapeHTML(p.displayName)}" label="${escapeHTML(p.upn)}"></option>`
+        ).join("");
+      } catch (error) {
+        console.warn("Búsqueda de personas:", error.message);
+      }
+    }, 300);
+  }
+  $("persona").addEventListener("input", onPeopleInput);
+  $("responsable").addEventListener("input", onPeopleInput);
+
+  // ---------- Autenticación e inicialización ----------
   async function initMicrosoft() {
     if (!window.msal) throw new Error("No se pudo cargar la librería de autenticación de Microsoft (MSAL).");
     if (!config?.msal?.clientId || config.msal.clientId.startsWith("TU_")) {
@@ -197,6 +299,8 @@
 
     const me = await graph("/me?$select=displayName,mail,userPrincipalName");
     state.currentUser = me.displayName || state.account.name || me.mail || state.account.username;
+    const currentUpn = me.userPrincipalName || me.mail || state.account.username;
+    state.people.set(state.currentUser, { displayName: state.currentUser, upn: currentUpn });
     if ($("persona") && !$("persona").value.trim()) $("persona").value = state.currentUser;
 
     await resolveSharePoint();
@@ -238,8 +342,8 @@
           title: String(fieldValue(f, "titulo") || ""),
           area: String(fieldValue(f, "area") || ""),
           description: String(fieldValue(f, "descripcion") || ""),
-          responsible: String(fieldValue(f, "responsable") || ""),
-          person: String(fieldValue(f, "persona") || ""),
+          responsible: personName(fieldValue(f, "responsable")),
+          person: personName(fieldValue(f, "persona")),
           date: item.createdDateTime || item.lastModifiedDateTime || ""
         };
       }).sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -330,6 +434,73 @@
     renderTable();
   });
 
+  // ---------- Evidencias ----------
+  function renderEvidence() {
+    $("evidence-list").innerHTML = state.evidence.map((file, i) =>
+      `<li class="evidence-item"><span class="evidence-name" title="${escapeHTML(file.name)}">${escapeHTML(file.name)}</span><small>${formatSize(file.size)}</small><button type="button" class="evidence-remove" data-index="${i}" aria-label="Quitar ${escapeHTML(file.name)}">✕</button></li>`
+    ).join("");
+    $("evidence-count").textContent = `${state.evidence.length} / ${MAX_FILES} archivos`;
+  }
+
+  function addEvidence(fileList) {
+    const files = Array.from(fileList || []);
+    for (const file of files) {
+      if (state.evidence.length >= MAX_FILES) {
+        toast(`Máximo ${MAX_FILES} archivos por registro.`);
+        break;
+      }
+      if (file.size > MAX_FILE_MB * 1024 * 1024) {
+        toast(`"${file.name}" supera los ${MAX_FILE_MB} MB.`);
+        continue;
+      }
+      if (state.evidence.some(f => f.name === file.name && f.size === file.size)) continue;
+      state.evidence.push(file);
+    }
+    renderEvidence();
+  }
+
+  $("evidence").addEventListener("change", (event) => {
+    addEvidence(event.target.files);
+    event.target.value = "";
+  });
+
+  const dropZone = $("file-drop");
+  ["dragenter", "dragover"].forEach(type =>
+    dropZone.addEventListener(type, (event) => {
+      event.preventDefault();
+      dropZone.classList.add("dragover");
+    })
+  );
+  ["dragleave", "drop"].forEach(type =>
+    dropZone.addEventListener(type, (event) => {
+      event.preventDefault();
+      dropZone.classList.remove("dragover");
+    })
+  );
+  dropZone.addEventListener("drop", (event) => addEvidence(event.dataTransfer?.files));
+
+  $("evidence-list").addEventListener("click", (event) => {
+    const btn = event.target.closest(".evidence-remove");
+    if (!btn) return;
+    state.evidence.splice(Number(btn.dataset.index), 1);
+    renderEvidence();
+  });
+
+  async function uploadAttachment(itemId, file) {
+    // Caracteres especiales en el nombre deben escaparse dentro de la función OData
+    const safeName = encodeURIComponent(file.name)
+      .replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+    await spRequest(
+      `/web/lists(guid'${state.listId}')/items(${itemId})/AttachmentFiles/add(FileName='${safeName}')`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: file
+      }
+    );
+  }
+
+  // ---------- Registro ----------
   $("nc-form").addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -352,10 +523,10 @@
         titulo: $("title").value.trim(),
         codigonc: code,
         area: $("area").value.trim(),
-        descripcion: $("description").value.trim(),
-        responsable: $("responsable").value.trim(),
-        persona: $("persona").value.trim()
+        descripcion: $("description").value.trim()
       };
+      const personaName = $("persona").value.trim();
+      const responsableName = $("responsable").value.trim();
 
       const fields = {};
       for (const [key, value] of Object.entries(values)) {
@@ -363,6 +534,12 @@
         if (!internalName) throw new Error(`No está configurada la columna ${key}.`);
         fields[internalName] = value;
       }
+
+      // Columnas Persona/Grupo: se envían con su LookupId
+      const personaId = await resolvePersonLookupId("persona", "Persona");
+      const responsableId = await resolvePersonLookupId("responsable", "Responsable");
+      fields[`${state.columns.persona}LookupId`] = personaId;
+      fields[`${state.columns.responsable}LookupId`] = responsableId;
 
       const created = await graph(
         `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items`,
@@ -373,24 +550,44 @@
         }
       );
 
+      // Adjuntos de evidencia
+      const failedFiles = [];
+      for (const file of state.evidence) {
+        try {
+          await uploadAttachment(created.id, file);
+        } catch (error) {
+          console.error(error);
+          failedFiles.push(`${file.name}: ${error.message}`);
+        }
+      }
+
       state.records.unshift({
         id: code,
         title: values.titulo,
         area: values.area,
         description: values.descripcion,
-        responsible: values.responsable,
-        person: values.persona,
+        responsible: responsableName,
+        person: personaName,
         date: created?.createdDateTime || new Date().toISOString()
       });
 
       form.reset();
+      state.evidence = [];
+      renderEvidence();
       $("date").value = todayISO();
       $("description-count").textContent = "0";
       $("persona").value = state.currentUser || "";
       updateNextCode();
       render();
       showView("dashboard");
-      toast(`No conformidad ${code} registrada correctamente en SharePoint.`);
+
+      if (failedFiles.length) {
+        const msg = `No conformidad ${code} registrada, pero no se pudieron adjuntar: ${failedFiles.join(" | ")}`;
+        message.textContent = msg;
+        toast("Registro guardado con errores en adjuntos. Revisa la consola.");
+      } else {
+        toast(`No conformidad ${code} registrada correctamente en SharePoint.`);
+      }
     } catch (error) {
       console.error(error);
       message.textContent = error.message;

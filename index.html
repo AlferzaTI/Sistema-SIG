@@ -9,6 +9,29 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <style>
+    /* Estilos del bloque de evidencias (complementan styles.css) */
+    .file-drop {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 6px; padding: 28px 20px; border: 2px dashed #b9c5da; border-radius: 14px;
+      background: #f7f9fc; cursor: pointer; text-align: center; color: #102a56;
+      transition: border-color .2s, background .2s;
+    }
+    .file-drop:hover, .file-drop.dragover { border-color: #102a56; background: #eef3fb; }
+    .file-drop input[type="file"] { display: none; }
+    .file-drop strong { font-weight: 600; }
+    .file-drop small { color: #6b7a90; }
+    .evidence-meta { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 6px; color: #6b7a90; font-size: 13px; }
+    .evidence-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .evidence-item {
+      display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px;
+      padding: 10px 14px; border: 1px solid #e1e7f0; border-radius: 10px; background: #fff;
+    }
+    .evidence-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: #102a56; }
+    .evidence-item small { color: #6b7a90; }
+    .evidence-remove { border: 0; background: transparent; color: #b42318; cursor: pointer; font-size: 16px; padding: 4px 8px; border-radius: 6px; }
+    .evidence-remove:hover { background: #fdecec; }
+  </style>
   <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
 </head>
 <body>
@@ -85,17 +108,28 @@
           <section class="panel form-panel">
             <div class="form-section-title"><span class="section-number">01</span><div><h2>Información del registro</h2><p>Completa los datos de identificación de la no conformidad.</p></div></div>
             <div class="form-grid">
-              <label class="field"><span>Persona <b>*</b></span><input id="persona" name="persona" maxlength="160" placeholder="Nombre de la persona que reporta" required></label>
-              <label class="field"><span>Responsable <b>*</b></span><input id="responsable" name="responsable" maxlength="160" placeholder="Nombre del responsable de atender la NC" required></label>
+              <label class="field"><span>Persona <b>*</b></span><input id="persona" name="persona" maxlength="160" placeholder="Escribe y elige de la lista" list="people-options" autocomplete="off" required><small>Busca a la persona en Microsoft 365.</small></label>
+              <label class="field"><span>Responsable <b>*</b></span><input id="responsable" name="responsable" maxlength="160" placeholder="Escribe y elige de la lista" list="people-options" autocomplete="off" required><small>Busca al responsable en Microsoft 365.</small></label>
               <label class="field"><span>Área involucrada <b>*</b></span><select id="area" name="area" required><option value="">Selecciona un área</option><option>Administración</option><option>Comercial</option><option>Contabilidad</option><option>Operaciones</option><option>Recursos Humanos</option><option>Seguridad y Salud</option><option>Tecnología de Información</option><option>Logística</option><option>Proyectos</option><option>Otra</option></select></label>
               <label class="field"><span>Código NC</span><input id="codigonc" name="codigonc" readonly placeholder="Se genera automáticamente"><small>Se asigna automáticamente al registrar.</small></label>
               <label class="field"><span>Fecha de registro</span><input id="date" name="date" type="date" readonly><small>Se asigna automáticamente.</small></label>
             </div>
+            <datalist id="people-options"></datalist>
           </section>
           <section class="panel form-panel">
             <div class="form-section-title"><span class="section-number">02</span><div><h2>Detalle de la no conformidad</h2><p>Describe el hecho de forma clara y concreta.</p></div></div>
             <label class="field full"><span>Título <b>*</b></span><input id="title" name="title" maxlength="160" placeholder="Ej. Incumplimiento en el procedimiento de..." required></label>
             <label class="field full"><span>Descripción <b>*</b></span><textarea id="description" name="description" rows="5" maxlength="5000" placeholder="Describe qué ocurrió, dónde se identificó y cuál es la situación observada..." required></textarea><small class="char-count"><span id="description-count">0</span> / 5000 caracteres</small></label>
+          </section>
+          <section class="panel form-panel">
+            <div class="form-section-title"><span class="section-number">03</span><div><h2>Evidencia</h2><p>Adjunta fotos, documentos o capturas que respalden la no conformidad (opcional).</p></div></div>
+            <label class="file-drop" id="file-drop">
+              <input id="evidence" type="file" multiple>
+              <strong>Arrastra los archivos aquí o haz clic para seleccionarlos</strong>
+              <small>Máximo 10 archivos · 25 MB por archivo</small>
+            </label>
+            <div class="evidence-meta"><span>Archivos seleccionados</span><small id="evidence-count">0 / 10 archivos</small></div>
+            <ul id="evidence-list" class="evidence-list"></ul>
           </section>
           <div class="form-footer"><span>Verifica los datos antes de guardar en SharePoint.</span><div><button type="button" class="outline-button" id="cancel-form">Cancelar</button><button type="submit" class="primary-button" id="submit-button">Registrar no conformidad <span>→</span></button></div></div>
           <p id="form-message" class="form-message" role="status"></p>

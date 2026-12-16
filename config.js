@@ -14,5 +14,8 @@ window.APP_CONFIG = {
     siteUrl: "https://alferzaholding-my.sharepoint.com/personal/soporte1_alferza_pe",
     listName: "ListaNoConformidades"
   },
-  scopes: ["User.Read", "Sites.ReadWrite.All"]
+  // Permisos de Microsoft Graph (lista, sitio y búsqueda de personas)
+  scopes: ["User.Read", "Sites.ReadWrite.All", "User.ReadBasic.All"],
+  // Permisos de SharePoint REST (adjuntos y resolución de usuarios para campos Persona/Grupo)
+  spScopes: ["https://alferzaholding-my.sharepoint.com/AllSites.Write"]
 };
