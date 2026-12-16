@@ -13,10 +13,8 @@
     account: null,
     siteId: null,
     listId: null,
-    lists: [],
     columns: {},
     currentUser: "",
-    people: null,      // cache de la lista de información de usuarios
     evidence: []       // File[]
   };
 
@@ -49,15 +47,6 @@
     el.textContent = message;
     el.classList.add("show");
     setTimeout(() => el.classList.remove("show"), 3800);
-  };
-  // Valor de un campo Persona/Grupo: puede venir como texto, objeto o arreglo
-  const personName = (value) => {
-    if (value === null || value === undefined) return "";
-    if (Array.isArray(value)) return value.map(personName).filter(Boolean).join(", ");
-    if (typeof value === "object") {
-      return String(value.LookupValue || value.displayName || value.Title || value.title || value.email || "");
-    }
-    return String(value);
   };
 
   $("date").value = todayISO();
@@ -156,9 +145,8 @@
     state.siteId = site.id;
 
     const lists = await getAllPages(
-      `/sites/${encodeURIComponent(state.siteId)}/lists?$select=id,displayName,name,list&$top=200`
+      `/sites/${encodeURIComponent(state.siteId)}/lists?$select=id,displayName&$top=200`
     );
-    state.lists = lists;
     const wantedList = normalize(config.graph.listName);
     const list = lists.find(item => normalize(item.displayName) === wantedList);
     if (!list) {
@@ -178,7 +166,6 @@
       responsable: ["responsable"],
       persona: ["persona"]
     };
-    // Opcional: columna de texto donde se guarda el enlace a la carpeta de evidencias
     const optional = { evidencia: ["evidencias", "evidencia"] };
 
     for (const [key, candidates] of Object.entries(aliases)) {
@@ -200,72 +187,6 @@
       state.columns[key] = column ? column.name : null;
     }
   }
-
-     // ---------- Personas (tomadas de los campos Persona/Responsable de la lista) ----------
-  async function loadPeople() {
-    if (state.people) return state.people;
-
-    const items = await getAllPages(
-      `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items?$expand=fields&$top=999`
-    );
-    const map = new Map();
-    for (const col of [state.columns.persona, state.columns.responsable]) {
-      if (!col) continue;
-      for (const it of items) {
-        const f = it.fields || {};
-        const id = f[`${col}LookupId`];
-        const name = personName(f[col]);
-        if (id && name) map.set(String(id), { id: Number(id), name: name.trim(), email: "" });
-      }
-    }
-    state.people = [...map.values()];
-    return state.people;
-  }
-
-  async function searchPeople(query) {
-    const q = String(query || "").trim();
-    if (q.length < 2) return [];
-    const n = normalize(q);
-    const people = await loadPeople();
-    return people.filter(p => normalize(p.name).includes(n)).slice(0, 10);
-  }
-
-  async function resolvePersonLookupId(inputId, label) {
-    const typed = $(inputId).value.trim();
-    if (!typed) throw new Error(`Completa el campo ${label}.`);
-    const people = await loadPeople();
-
-    let match = people.find(p => normalize(p.name) === normalize(typed));
-    if (!match) {
-      const partial = people.filter(p => normalize(p.name).includes(normalize(typed)));
-      if (partial.length === 1) match = partial[0];
-    }
-    if (!match) {
-      throw new Error(
-        `"${typed}" todavía no aparece como persona en la lista. ` +
-        `Ingresa una vez un registro manual en SharePoint con esa persona en el campo ${label} y vuelve a intentar.`
-      );
-    }
-    return match.id;
-  }
-
-  let peopleTimer = null;
-  function onPeopleInput(event) {
-    clearTimeout(peopleTimer);
-    const q = event.target.value;
-    peopleTimer = setTimeout(async () => {
-      try {
-        const results = await searchPeople(q);
-        $("people-options").innerHTML = results.map(p =>
-          `<option value="${escapeHTML(p.name)}" label="${escapeHTML(p.email)}"></option>`
-        ).join("");
-      } catch (error) {
-        console.warn("Búsqueda de personas:", error.message);
-      }
-    }, 300);
-  }
-  $("persona").addEventListener("input", onPeopleInput);
-  $("responsable").addEventListener("input", onPeopleInput);
 
   // ---------- Autenticación e inicialización ----------
   async function initMicrosoft() {
@@ -339,8 +260,8 @@
           title: String(fieldValue(f, "titulo") || ""),
           area: String(fieldValue(f, "area") || ""),
           description: String(fieldValue(f, "descripcion") || ""),
-          responsible: personName(fieldValue(f, "responsable")),
-          person: personName(fieldValue(f, "persona")),
+          responsible: String(fieldValue(f, "responsable") || ""),
+          person: String(fieldValue(f, "persona") || ""),
           date: item.createdDateTime || item.lastModifiedDateTime || ""
         };
       }).sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -570,10 +491,10 @@
         titulo: $("title").value.trim(),
         codigonc: code,
         area: $("area").value.trim(),
-        descripcion: $("description").value.trim()
+        descripcion: $("description").value.trim(),
+        responsable: $("responsable").value.trim(),
+        persona: $("persona").value.trim()
       };
-      const personaName = $("persona").value.trim();
-      const responsableName = $("responsable").value.trim();
 
       const fields = {};
       for (const [key, value] of Object.entries(values)) {
@@ -581,12 +502,6 @@
         if (!internalName) throw new Error(`No está configurada la columna ${key}.`);
         fields[internalName] = value;
       }
-
-      // Columnas Persona/Grupo: se envían con su LookupId
-      const personaId = await resolvePersonLookupId("persona", "Persona");
-      const responsableId = await resolvePersonLookupId("responsable", "Responsable");
-      fields[`${state.columns.persona}LookupId`] = personaId;
-      fields[`${state.columns.responsable}LookupId`] = responsableId;
 
       const created = await graph(
         `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items`,
@@ -624,8 +539,8 @@
         title: values.titulo,
         area: values.area,
         description: values.descripcion,
-        responsible: responsableName,
-        person: personaName,
+        responsible: values.responsable,
+        person: values.persona,
         date: created?.createdDateTime || new Date().toISOString()
       });
 
