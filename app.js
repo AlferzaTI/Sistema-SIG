@@ -9,6 +9,13 @@
   const CHUNK_SIZE = 5 * 1024 * 1024;          // múltiplo de 320 KiB
   const EVIDENCE_ROOT_FOLDER = config?.graph?.evidenceFolder || "EvidenciasNC";
 
+  // Correos autorizados para ver el menú lateral completo (Panel general y Registros)
+  const FULL_ACCESS_EMAILS = new Set([
+    "soporte1@alferza.pe",
+    "soporte@alferza.pe",
+    "procesos@alferza.pe"
+  ]);
+
   const state = {
     records: [],
     account: null,
@@ -17,6 +24,8 @@
     columns: {},
     columnTypes: {},
     currentUser: "",
+    currentEmail: "",
+    hasFullAccess: false,
     evidence: [],       // File[] seleccionados en el formulario
     lightbox: {
       items: [],
@@ -68,26 +77,47 @@
     setTimeout(() => el.classList.remove("show"), 3800);
   };
 
+  // ---------- Permisos de barra lateral según correo ----------
+  function checkEmailPermission(...candidates) {
+    return candidates.some(email =>
+      FULL_ACCESS_EMAILS.has(String(email || "").trim().toLowerCase())
+    );
+  }
+
+  function applyRolePermissions() {
+    document.querySelectorAll('[data-admin-only="true"]').forEach(el => {
+      el.classList.toggle("role-hidden", !state.hasFullAccess);
+    });
+
+    // Si no tiene acceso completo, forzar vista de "Nueva no conformidad"
+    if (!state.hasFullAccess) {
+      showView("new");
+    }
+  }
+
   $("date").value = todayISO();
   $("today-label").textContent = new Date().toLocaleDateString("es-PE", {
     weekday: "long", day: "numeric", month: "long", year: "numeric"
   });
 
   function showView(view) {
+    // Bloquear acceso a dashboard o records si el usuario no está en la lista permitida
+    const targetView = (!state.hasFullAccess && view !== "new") ? "new" : view;
+
     document.querySelectorAll(".view").forEach(el =>
-      el.classList.toggle("active", el.id === `view-${view}`)
+      el.classList.toggle("active", el.id === `view-${targetView}`)
     );
     document.querySelectorAll(".nav-link").forEach(el =>
-      el.classList.toggle("active", el.dataset.view === view)
+      el.classList.toggle("active", el.dataset.view === targetView)
     );
     $("breadcrumb-current").textContent = ({
       dashboard: "Panel general",
       records: "Registros",
       new: "Nueva no conformidad"
-    })[view] || "Panel general";
+    })[targetView] || "Nueva no conformidad";
     $("sidebar").classList.remove("open");
 
-    if (view === "new") {
+    if (targetView === "new") {
       $("date").value = todayISO();
       updateNextCode();
     }
@@ -101,9 +131,24 @@
     b.addEventListener("click", () => showView(b.dataset.go))
   );
   $("top-new").addEventListener("click", () => showView("new"));
-  $("cancel-form").addEventListener("click", () => showView("dashboard"));
+  $("cancel-form").addEventListener("click", () => {
+    if (state.hasFullAccess) {
+      showView("dashboard");
+    } else {
+      $("nc-form").reset();
+      state.evidence = [];
+      renderEvidence();
+      $("description-count").textContent = "0";
+      $("date").value = todayISO();
+      updateNextCode();
+      if ($("persona") && state.currentUser) $("persona").value = state.currentUser;
+    }
+  });
   $("mobile-menu").addEventListener("click", () => $("sidebar").classList.toggle("open"));
   $("refresh-button").addEventListener("click", loadRecords);
+
+  // Aplicar estado inicial restringido antes de autenticar
+  applyRolePermissions();
 
   let msalApp = null;
 
@@ -239,6 +284,8 @@
     state.account = redirectResult?.account || msalApp.getAllAccounts()[0] || null;
 
     if (!state.account) {
+      state.hasFullAccess = false;
+      applyRolePermissions();
       $("connection-label").textContent = "Sesión no iniciada";
       $("user-name").textContent = "Sin iniciar sesión";
       $("user-email").textContent = "Pulsa para conectar";
@@ -253,6 +300,19 @@
 
     const me = await graph("/me?$select=displayName,mail,userPrincipalName");
     state.currentUser = me.displayName || state.account.name || me.mail || state.account.username;
+    state.currentEmail = (me.mail || me.userPrincipalName || state.account.username || "").trim().toLowerCase();
+
+    // Evaluar si el usuario conectado está en la lista de correos con acceso completo
+    state.hasFullAccess = checkEmailPermission(
+      state.account.username,
+      me.mail,
+      me.userPrincipalName
+    );
+    applyRolePermissions();
+    if (state.hasFullAccess) {
+      showView("dashboard");
+    }
+
     if ($("persona") && !$("persona").value.trim()) $("persona").value = state.currentUser;
 
     await resolveSharePoint();
@@ -316,7 +376,7 @@
       });
   }
 
-  // Obtiene también los archivos reales de la carpeta Drive del registro (con thumbnail autenticado para imágenes privadas de SharePoint)
+  // Obtiene también los archivos reales de la carpeta Drive del registro
   async function fetchDriveEvidencesByFolder() {
     const map = new Map();
     if (!state.siteId) return map;
@@ -377,7 +437,7 @@
         getAllPages(
           `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items?$expand=fields&$top=500`
         ),
-        fetchDriveEvidencesByFolder()
+        state.hasFullAccess ? fetchDriveEvidencesByFolder() : Promise.resolve(new Map())
       ]);
 
       state.records = items.map(item => {
@@ -386,7 +446,6 @@
         const fieldEvidences = parseEvidencesFromField(fieldValue(f, "evidencia"));
         const folderEvidences = driveEvidenceMap.get(code) || [];
 
-        // Prioriza los archivos de Drive (tienen previewUrl directa sin bloqueo de cookies) y fusiona los de la columna
         const merged = [...folderEvidences];
         fieldEvidences.forEach(fe => {
           if (!merged.some(m => m.name === fe.name || m.url === fe.url)) {
@@ -568,7 +627,6 @@
     const images = (record.evidences || []).filter(e => e.isImage);
     if (!images.length) return;
 
-    // Ajustar el índice respecto solo a las imágenes del registro
     const clickedItem = record.evidences[startIndex];
     const imageIndex = Math.max(0, images.findIndex(img => img.url === clickedItem?.url));
 
@@ -854,7 +912,6 @@
               : uploadedEvidences[0].name
           };
         } else {
-          // Columna de texto múltiple: guarda enlaces limpios visibles también desde SharePoint
           fields[state.columns.evidencia] = uploadedEvidences
             .map(ev => ev.url)
             .join("\n");
@@ -870,7 +927,7 @@
         }
       );
 
-      // 3. Limpiar formulario y recargar registros con sus evidencias
+      // 3. Limpiar formulario y recargar registros
       $("nc-form").reset();
       state.evidence = [];
       renderEvidence();
@@ -880,7 +937,7 @@
 
       await loadRecords();
       toast(`No conformidad ${code} registrada correctamente.`);
-      showView("records");
+      showView(state.hasFullAccess ? "records" : "new");
     } catch (error) {
       console.error(error);
       msgEl.textContent = "Error: " + error.message;

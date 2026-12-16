@@ -15,6 +15,11 @@
   <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
 
   <style>
+    /* Utilidad para ocultar opciones restringidas por rol */
+    .role-hidden {
+      display: none !important;
+    }
+
     /* Estilos complementarios para columnas completas y visor de evidencias */
     .table-wrap {
       overflow-x: auto;
@@ -276,19 +281,19 @@
     <div class="workspace-label">MENÚ PRINCIPAL</div>
 
     <nav class="nav">
-      <button class="nav-link active" data-view="dashboard">
+      <button class="nav-link role-hidden" data-view="dashboard" data-admin-only="true">
         <span class="nav-icon">▦</span>
         <span>Panel general</span>
         <span class="nav-arrow">›</span>
       </button>
 
-      <button class="nav-link" data-view="records">
+      <button class="nav-link role-hidden" data-view="records" data-admin-only="true">
         <span class="nav-icon">▤</span>
         <span>Registros</span>
         <span class="nav-arrow">›</span>
       </button>
 
-      <button class="nav-link" data-view="new">
+      <button class="nav-link active" data-view="new">
         <span class="nav-icon">＋</span>
         <span>Nueva no conformidad</span>
         <span class="nav-arrow">›</span>
@@ -334,7 +339,7 @@
         <span class="breadcrumb-home">⌂</span>
         <span>Gestión de calidad</span>
         <span class="breadcrumb-separator">/</span>
-        <strong id="breadcrumb-current">Panel general</strong>
+        <strong id="breadcrumb-current">Nueva no conformidad</strong>
       </div>
 
       <div class="top-actions">
@@ -354,7 +359,7 @@
     <!-- ================================================= -->
     <!-- PANEL GENERAL -->
     <!-- ================================================= -->
-    <section class="view active" id="view-dashboard">
+    <section class="view" id="view-dashboard">
 
       <div class="page-heading">
         <div>
@@ -451,7 +456,7 @@
               <h2>Actividad reciente</h2>
               <p>Últimos registros ingresados al sistema.</p>
             </div>
-            <button class="text-button" data-go="records">Ver todos <span>→</span></button>
+            <button class="text-button" data-go="records" data-admin-only="true">Ver todos <span>→</span></button>
           </div>
 
           <div id="recent-list" class="recent-list">
@@ -470,7 +475,7 @@
             <p>Consulta rápida de los registros más recientes con sus evidencias.</p>
           </div>
 
-          <button class="text-button" data-go="records">Ver todos los registros <span>→</span></button>
+          <button class="text-button" data-go="records" data-admin-only="true">Ver todos los registros <span>→</span></button>
         </div>
 
         <div class="table-wrap">
@@ -577,7 +582,7 @@
     <!-- ================================================= -->
     <!-- NUEVA NO CONFORMIDAD -->
     <!-- ================================================= -->
-    <section class="view" id="view-new">
+    <section class="view active" id="view-new">
 
       <div class="page-heading">
         <div>
