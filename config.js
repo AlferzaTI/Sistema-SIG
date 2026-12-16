@@ -11,7 +11,7 @@ window.APP_CONFIG = {
     redirectUri: window.location.origin + window.location.pathname
   },
   graph: {
-    siteUrl: "https://alferzaholding.sharepoint.com/sites/TI",
+    siteUrl: "https://alferzaholding-my.sharepoint.com/personal/soporte1_alferza_pe",
     listName: "ListaNoConformidades"
   },
   scopes: ["User.Read", "Sites.ReadWrite.All"]
