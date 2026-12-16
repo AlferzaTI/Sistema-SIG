@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <style>
-    /* Estilos del bloque de evidencias (complementan styles.css) */
+    /* ---------- Formulario: evidencias ---------- */
     .file-drop {
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       gap: 6px; padding: 28px 20px; border: 2px dashed #b9c5da; border-radius: 14px;
@@ -31,6 +31,91 @@
     .evidence-item small { color: #6b7a90; }
     .evidence-remove { border: 0; background: transparent; color: #b42318; cursor: pointer; font-size: 16px; padding: 4px 8px; border-radius: 6px; }
     .evidence-remove:hover { background: #fdecec; }
+
+    /* ---------- Tabla de registros ---------- */
+    .table-wrap table tbody tr.clickable { cursor: pointer; transition: background .15s; }
+    .table-wrap table tbody tr.clickable:hover { background: #f4f7fc; }
+    .table-wrap table tbody tr.clickable:focus-visible { outline: 2px solid #102a56; outline-offset: -2px; }
+    .desc-cell { max-width: 280px; color: #6b7a90; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .evi-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #e8f7ee; color: #127a3c; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .muted { color: #9aa6b8; font-size: 13px; }
+    .empty-cell { padding: 28px; text-align: center; color: #6b7a90; }
+
+    /* ---------- Modal de detalle ---------- */
+    .modal { position: fixed; inset: 0; z-index: 1000; display: none; align-items: center; justify-content: center; padding: 24px; }
+    .modal.open { display: flex; }
+    .modal-backdrop { position: absolute; inset: 0; background: rgba(15, 23, 42, .55); backdrop-filter: blur(3px); animation: fadeIn .2s ease; }
+    .modal-dialog {
+      position: relative; width: min(900px, 100%); max-height: 90vh; display: flex; flex-direction: column;
+      background: #fff; border-radius: 18px; box-shadow: 0 30px 80px rgba(15, 23, 42, .35); overflow: hidden;
+      animation: popIn .22s ease;
+    }
+    .modal-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 22px 26px; border-bottom: 1px solid #e1e7f0; }
+    .modal-header h2 { margin: 6px 0 0; font-size: 20px; color: #102a56; line-height: 1.3; }
+    .modal-body { overflow: auto; padding: 24px 26px; display: grid; gap: 22px; }
+    .detail-grid { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+    .dl-item { background: #f5f7fb; border: 1px solid #e1e7f0; border-radius: 12px; padding: 12px 14px; }
+    .dl-item dt { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b7a90; font-weight: 700; }
+    .dl-item dd { margin: 4px 0 0; color: #1d2b44; font-weight: 600; word-break: break-word; }
+    .detail-block h3 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #6b7a90; margin: 0 0 10px; }
+    .detail-text { margin: 0; line-height: 1.6; color: #1d2b44; white-space: pre-wrap; background: #f5f7fb; border-radius: 12px; padding: 14px 16px; }
+
+    /* ---------- Galería de evidencias ---------- */
+    .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+    .gallery-card {
+      display: grid; gap: 6px; text-align: left; padding: 8px; border: 1px solid #e1e7f0; border-radius: 14px;
+      background: #fff; cursor: pointer; font: inherit; transition: transform .15s, box-shadow .15s;
+    }
+    .gallery-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(16, 42, 86, .12); }
+    .gallery-thumb { height: 115px; border-radius: 10px; background: #f5f7fb; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .gallery-thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .gallery-name { font-size: 13px; font-weight: 600; color: #1d2b44; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gallery-card small { color: #6b7a90; font-size: 12px; }
+    .file-icon { font-weight: 800; font-size: 13px; letter-spacing: .06em; color: #102a56; }
+    .thumb-loading { width: 22px; height: 22px; border: 3px solid #d6deea; border-top-color: #102a56; border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; }
+    .evidence-empty, .evidence-loading { padding: 22px; border: 1px dashed #cdd6e4; border-radius: 12px; color: #6b7a90; text-align: center; }
+
+    /* ---------- Visor de evidencias ---------- */
+    .viewer { position: fixed; inset: 0; z-index: 1100; display: none; flex-direction: column; background: rgba(8, 14, 28, .94); }
+    .viewer.open { display: flex; }
+    .viewer-bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 22px; color: #fff; }
+    .viewer-title { display: grid; min-width: 0; }
+    .viewer-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .viewer-title small { color: #9fb0cc; margin-top: 2px; }
+    .viewer-actions { display: flex; gap: 10px; align-items: center; flex-shrink: 0; }
+    .viewer-btn {
+      display: inline-flex; align-items: center; justify-content: center; padding: 9px 14px; border-radius: 10px;
+      background: rgba(255, 255, 255, .12); color: #fff; text-decoration: none; font: inherit; font-size: 14px;
+      font-weight: 600; border: 0; cursor: pointer; min-height: 36px;
+    }
+    .viewer-btn:hover { background: rgba(255, 255, 255, .22); }
+    .viewer-btn.icon { width: 36px; padding: 0; font-size: 16px; }
+    .viewer-stage { flex: 1; position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 0 70px; }
+    .viewer-body { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; min-height: 0; }
+    .viewer-img { max-width: 100%; max-height: calc(100vh - 130px); object-fit: contain; border-radius: 8px; box-shadow: 0 20px 60px rgba(0, 0, 0, .5); }
+    .viewer-frame { width: 100%; height: calc(100vh - 130px); border: 0; border-radius: 8px; background: #fff; }
+    .viewer-nav {
+      position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%;
+      border: 0; background: rgba(255, 255, 255, .12); color: #fff; font-size: 28px; cursor: pointer; line-height: 1;
+    }
+    .viewer-nav:hover:not(:disabled) { background: rgba(255, 255, 255, .22); }
+    .viewer-nav:disabled { opacity: .25; cursor: default; }
+    .viewer-nav.prev { left: 14px; }
+    .viewer-nav.next { right: 14px; }
+    .viewer-loading, .viewer-fallback { color: #dbe4f3; text-align: center; display: grid; gap: 12px; justify-items: center; }
+    .viewer-fallback p { margin: 0; font-size: 15px; }
+    .viewer-fallback small { color: #9fb0cc; }
+
+    body.modal-open { overflow: hidden; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes popIn { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (max-width: 640px) {
+      .modal { padding: 12px; }
+      .modal-header, .modal-body { padding: 18px; }
+      .viewer-stage { padding: 0 8px; }
+      .viewer-nav { display: none; }
+    }
   </style>
   <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
 </head>
@@ -82,7 +167,7 @@
           </section>
         </div>
         <section class="panel table-panel">
-          <div class="panel-heading"><div><h2>Últimas no conformidades</h2><p>Consulta rápida de los registros recientes</p></div><button class="text-button" data-go="records">Ir a registros →</button></div>
+          <div class="panel-heading"><div><h2>Últimas no conformidades</h2><p>Haz clic en un registro para ver su detalle</p></div><button class="text-button" data-go="records">Ir a registros →</button></div>
           <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>FECHA</th><th>TÍTULO</th><th>ÁREA</th><th>PERSONA</th><th>RESPONSABLE</th></tr></thead><tbody id="dashboard-table"></tbody></table></div>
         </section>
       </section>
@@ -91,13 +176,18 @@
         <div class="page-heading"><div><div class="eyebrow">BASE DE DATOS</div><h1>Registros</h1><p>Busca, filtra y consulta los registros de todas las áreas.</p></div><button class="primary-button" data-go="new">＋ Registrar no conformidad</button></div>
         <section class="panel records-panel">
           <div class="filters">
-            <div class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Buscar por título, persona, responsable o código..."></div>
+            <div class="search-box"><span>⌕</span><input id="search-input" type="search" placeholder="Buscar por código, título, descripción, persona o responsable..."></div>
             <select id="area-filter"><option value="">Todas las áreas</option></select>
             <select id="year-filter"><option value="">Todos los años</option></select>
             <button class="outline-button" id="clear-filters">Limpiar filtros</button>
           </div>
           <div class="table-meta"><span id="result-count">0 registros</span><span>Ordenados por fecha más reciente</span></div>
-          <div class="table-wrap"><table><thead><tr><th>CÓDIGO</th><th>FECHA</th><th>TÍTULO / DESCRIPCIÓN</th><th>ÁREA</th><th>PERSONA</th><th>RESPONSABLE</th></tr></thead><tbody id="records-table"></tbody></table></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>CÓDIGO</th><th>FECHA</th><th>TÍTULO</th><th>ÁREA</th><th>PERSONA</th><th>RESPONSABLE</th><th>DESCRIPCIÓN</th><th>EVIDENCIAS</th></tr></thead>
+              <tbody id="records-table"></tbody>
+            </table>
+          </div>
           <div id="records-empty" class="empty-state hidden">No se encontraron registros con esos filtros.</div>
         </section>
       </section>
@@ -108,38 +198,14 @@
           <section class="panel form-panel">
             <div class="form-section-title"><span class="section-number">01</span><div><h2>Información del registro</h2><p>Completa los datos de identificación de la no conformidad.</p></div></div>
             <div class="form-grid">
-              <label class="field"><span>Persona <b>*</b></span><input id="persona" name="persona" maxlength="160" placeholder="Escribe y elige de la lista" list="people-options" autocomplete="off" required><small>Busca a la persona en Microsoft 365.</small></label>
-              <label class="field"><span>Responsable <b>*</b></span><input id="responsable" name="responsable" maxlength="160" placeholder="Escribe y elige de la lista" list="people-options" autocomplete="off" required><small>Busca al responsable en Microsoft 365.</small></label>
+              <label class="field"><span>Persona <b>*</b></span><input id="persona" name="persona" maxlength="160" placeholder="Nombre de la persona que reporta" required></label>
+              <label class="field"><span>Responsable <b>*</b></span><input id="responsable" name="responsable" maxlength="160" placeholder="Nombre del responsable de atender la NC" required></label>
               <label class="field"><span>Área involucrada <b>*</b></span><select id="area" name="area" required><option value="">Selecciona un área</option><option>Administración</option><option>Comercial</option><option>Contabilidad</option><option>Operaciones</option><option>Recursos Humanos</option><option>Seguridad y Salud</option><option>Tecnología de Información</option><option>Logística</option><option>Proyectos</option><option>Otra</option></select></label>
               <label class="field"><span>Código NC</span><input id="codigonc" name="codigonc" readonly placeholder="Se genera automáticamente"><small>Se asigna automáticamente al registrar.</small></label>
               <label class="field"><span>Fecha de registro</span><input id="date" name="date" type="date" readonly><small>Se asigna automáticamente.</small></label>
             </div>
-            <datalist id="people-options"></datalist>
           </section>
           <section class="panel form-panel">
             <div class="form-section-title"><span class="section-number">02</span><div><h2>Detalle de la no conformidad</h2><p>Describe el hecho de forma clara y concreta.</p></div></div>
             <label class="field full"><span>Título <b>*</b></span><input id="title" name="title" maxlength="160" placeholder="Ej. Incumplimiento en el procedimiento de..." required></label>
-            <label class="field full"><span>Descripción <b>*</b></span><textarea id="description" name="description" rows="5" maxlength="5000" placeholder="Describe qué ocurrió, dónde se identificó y cuál es la situación observada..." required></textarea><small class="char-count"><span id="description-count">0</span> / 5000 caracteres</small></label>
-          </section>
-          <section class="panel form-panel">
-            <div class="form-section-title"><span class="section-number">03</span><div><h2>Evidencia</h2><p>Adjunta fotos, documentos o capturas que respalden la no conformidad (opcional).</p></div></div>
-            <label class="file-drop" id="file-drop">
-              <input id="evidence" type="file" multiple>
-              <strong>Arrastra los archivos aquí o haz clic para seleccionarlos</strong>
-              <small>Máximo 10 archivos · 25 MB por archivo</small>
-            </label>
-            <div class="evidence-meta"><span>Archivos seleccionados</span><small id="evidence-count">0 / 10 archivos</small></div>
-            <ul id="evidence-list" class="evidence-list"></ul>
-          </section>
-          <div class="form-footer"><span>Verifica los datos antes de guardar en SharePoint.</span><div><button type="button" class="outline-button" id="cancel-form">Cancelar</button><button type="submit" class="primary-button" id="submit-button">Registrar no conformidad <span>→</span></button></div></div>
-          <p id="form-message" class="form-message" role="status"></p>
-        </form>
-      </section>
-      <footer class="footer"><span>Control de No Conformidades</span><span>Registro centralizado · Microsoft 365</span></footer>
-    </main>
-  </div>
-  <div class="toast" id="toast" role="status"></div>
-  <script src="config.js"></script>
-  <script src="app.js"></script>
-</body>
-</html>
+            <label class="field full"><span>Descripción

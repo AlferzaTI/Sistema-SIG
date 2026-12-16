@@ -7,6 +7,8 @@
   const MAX_FILE_MB = 25;
   const SIMPLE_UPLOAD_MAX = 4 * 1024 * 1024;   // Graph: subida simple hasta 4 MB
   const CHUNK_SIZE = 5 * 1024 * 1024;          // múltiplo de 320 KiB
+  const IMAGE_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+  const PDF_RE = /\.pdf$/i;
 
   const state = {
     records: [],
@@ -15,9 +17,15 @@
     listId: null,
     columns: {},
     currentUser: "",
-    evidence: []       // File[]
+    evidence: [],          // File[] pendientes de subir
+    detailCode: null,      // código del registro abierto
+    detailFiles: [],       // evidencias del registro abierto
+    viewerIndex: 0,
+    contentCache: new Map(), // clave -> blob URL
+    blobUrls: new Set()
   };
 
+  // ---------- Utilidades ----------
   const todayISO = () => {
     const d = new Date();
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -36,6 +44,7 @@
     return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("es-PE");
   };
   const formatSize = (bytes) => {
+    if (!bytes) return "0 KB";
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -46,7 +55,8 @@
     if (!el) return;
     el.textContent = message;
     el.classList.add("show");
-    setTimeout(() => el.classList.remove("show"), 3800);
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove("show"), 3800);
   };
 
   $("date").value = todayISO();
@@ -54,6 +64,7 @@
     weekday: "long", day: "numeric", month: "long", year: "numeric"
   });
 
+  // ---------- Navegación ----------
   function showView(view) {
     document.querySelectorAll(".view").forEach(el =>
       el.classList.toggle("active", el.id === `view-${view}`)
@@ -83,9 +94,9 @@
   $("mobile-menu").addEventListener("click", () => $("sidebar").classList.toggle("open"));
   $("refresh-button").addEventListener("click", loadRecords);
 
+  // ---------- Autenticación ----------
   let msalApp = null;
 
-  // ---------- Tokens ----------
   async function getToken() {
     if (!state.account) throw new Error("Inicia sesión con tu cuenta Microsoft.");
     const request = { scopes: config.scopes, account: state.account };
@@ -127,6 +138,17 @@
     return data;
   }
 
+  // Descarga binaria (imágenes, PDF) con el token de la sesión
+  async function graphBlob(path) {
+    const token = await getToken();
+    const url = path.startsWith("https://")
+      ? path
+      : `https://graph.microsoft.com/v1.0${path}`;
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) throw new Error(`Microsoft Graph (${response.status})`);
+    return response.blob();
+  }
+
   async function getAllPages(path) {
     let next = path;
     const all = [];
@@ -138,6 +160,7 @@
     return all;
   }
 
+  // ---------- Resolución de SharePoint ----------
   async function resolveSharePoint() {
     const siteUrl = new URL(config.graph.siteUrl);
     const sitePath = siteUrl.pathname.replace(/\/$/, "");
@@ -158,13 +181,13 @@
       `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/columns?$select=name,displayName&$top=200`
     );
 
-        const aliases = {
+    const aliases = {
       titulo: ["titulo", "title"],
       codigonc: ["codigonc"],
       area: ["area"],
       descripcion: ["descripcion"],
-      responsable: ["responsable1"],
-      persona: ["personap"]
+      responsable: ["responsable"],
+      persona: ["persona", "personap"]
     };
     const optional = { evidencia: ["evidencias", "evidencia"] };
 
@@ -188,7 +211,7 @@
     }
   }
 
-  // ---------- Autenticación e inicialización ----------
+  // ---------- Inicialización de sesión ----------
   async function initMicrosoft() {
     if (!window.msal) throw new Error("No se pudo cargar la librería de autenticación de Microsoft (MSAL).");
     if (!config?.msal?.clientId || config.msal.clientId.startsWith("TU_")) {
@@ -235,6 +258,7 @@
     }
   });
 
+  // ---------- Carga de registros ----------
   function fieldValue(fields, key) {
     const internalName = state.columns[key];
     return internalName ? (fields?.[internalName] ?? "") : "";
@@ -256,12 +280,14 @@
       state.records = items.map(item => {
         const f = item.fields || {};
         return {
+          itemId: item.id,
           id: String(fieldValue(f, "codigonc") || `NC-${item.id}`),
           title: String(fieldValue(f, "titulo") || ""),
           area: String(fieldValue(f, "area") || ""),
           description: String(fieldValue(f, "descripcion") || ""),
           responsible: String(fieldValue(f, "responsable") || ""),
           person: String(fieldValue(f, "persona") || ""),
+          hasEvidence: Boolean(fieldValue(f, "evidencia")),
           date: item.createdDateTime || item.lastModifiedDateTime || ""
         };
       }).sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -290,6 +316,34 @@
     if ($("codigonc")) $("codigonc").value = nextCode();
   }
 
+  // ---------- Renderizado ----------
+  function dashboardRow(r) {
+    return `<tr class="clickable" tabindex="0" data-code="${escapeHTML(r.id)}">
+      <td><span class="code">${escapeHTML(r.id)}</span></td>
+      <td>${dateLabel(r.date)}</td>
+      <td><strong>${escapeHTML(r.title)}</strong></td>
+      <td>${escapeHTML(r.area)}</td>
+      <td>${escapeHTML(r.person)}</td>
+      <td>${escapeHTML(r.responsible)}</td>
+    </tr>`;
+  }
+
+  function recordRow(r) {
+    const evidence = r.hasEvidence
+      ? '<span class="evi-badge">● Con evidencia</span>'
+      : '<span class="muted">Sin evidencia</span>';
+    return `<tr class="clickable" tabindex="0" data-code="${escapeHTML(r.id)}">
+      <td><span class="code">${escapeHTML(r.id)}</span></td>
+      <td>${dateLabel(r.date)}</td>
+      <td><strong>${escapeHTML(r.title)}</strong></td>
+      <td><span class="area-pill">${escapeHTML(r.area || "—")}</span></td>
+      <td>${escapeHTML(r.person || "—")}</td>
+      <td>${escapeHTML(r.responsible || "—")}</td>
+      <td class="desc-cell" title="${escapeHTML(r.description)}">${escapeHTML(r.description || "—")}</td>
+      <td>${evidence}</td>
+    </tr>`;
+  }
+
   function render() {
     const records = state.records;
     $("stat-total").textContent = records.length;
@@ -313,16 +367,21 @@
       `<div class="recent-item"><span class="recent-mark">${escapeHTML(initials(r.person))}</span><div><strong>${escapeHTML(r.title)}</strong><small>${escapeHTML(r.area)} · ${dateLabel(r.date)}</small></div><span class="recent-code">${escapeHTML(r.id)}</span></div>`
     ).join("") || '<div class="empty-state compact">Aún no hay actividad.</div>';
 
-    $("dashboard-table").innerHTML = records.slice(0, 5).map(r =>
-      `<tr><td><span class="code">${escapeHTML(r.id)}</span></td><td>${dateLabel(r.date)}</td><td><strong>${escapeHTML(r.title)}</strong></td><td>${escapeHTML(r.area)}</td><td>${escapeHTML(r.person)}</td><td>${escapeHTML(r.responsible)}</td></tr>`
-    ).join("") || '<tr><td colspan="6" class="empty-cell">Todavía no hay registros.</td></tr>';
+    $("dashboard-table").innerHTML = records.slice(0, 5).map(dashboardRow).join("")
+      || '<tr><td colspan="6" class="empty-cell">Todavía no hay registros.</td></tr>';
 
     const areas = [...new Set(records.map(r => r.area).filter(Boolean))].sort();
+    const currentArea = $("area-filter").value;
     $("area-filter").innerHTML = '<option value="">Todas las áreas</option>' +
       areas.map(a => `<option value="${escapeHTML(a)}">${escapeHTML(a)}</option>`).join("");
+    $("area-filter").value = currentArea;
+
     const years = [...new Set(records.map(r => r.date ? String(new Date(r.date).getFullYear()) : "").filter(Boolean))].sort().reverse();
+    const currentYear = $("year-filter").value;
     $("year-filter").innerHTML = '<option value="">Todos los años</option>' +
       years.map(y => `<option value="${y}">${y}</option>`).join("");
+    $("year-filter").value = currentYear;
+
     renderTable();
   }
 
@@ -337,9 +396,7 @@
     );
     $("result-count").textContent = `${list.length} ${list.length === 1 ? "registro" : "registros"}`;
     $("records-empty").classList.toggle("hidden", list.length > 0);
-    $("records-table").innerHTML = list.map(r =>
-      `<tr><td><span class="code">${escapeHTML(r.id)}</span></td><td>${dateLabel(r.date)}</td><td><strong>${escapeHTML(r.title)}</strong><small class="table-description">${escapeHTML(r.description)}</small></td><td><span class="area-pill">${escapeHTML(r.area)}</span></td><td>${escapeHTML(r.person)}</td><td>${escapeHTML(r.responsible)}</td></tr>`
-    ).join("");
+    $("records-table").innerHTML = list.map(recordRow).join("");
   }
 
   ["search-input", "area-filter", "year-filter"].forEach(id =>
@@ -352,7 +409,7 @@
     renderTable();
   });
 
-  // ---------- Evidencias ----------
+  // ---------- Evidencias: carga de archivos en el formulario ----------
   function renderEvidence() {
     $("evidence-list").innerHTML = state.evidence.map((file, i) =>
       `<li class="evidence-item"><span class="evidence-name" title="${escapeHTML(file.name)}">${escapeHTML(file.name)}</span><small>${formatSize(file.size)}</small><button type="button" class="evidence-remove" data-index="${i}" aria-label="Quitar ${escapeHTML(file.name)}">✕</button></li>`
@@ -404,6 +461,7 @@
     renderEvidence();
   });
 
+  // ---------- Evidencias: subida a SharePoint ----------
   async function ensureFolder(parent, name) {
     const ref = parent ? `root:/${encodePath(parent)}:` : "root";
     try {
@@ -412,8 +470,7 @@
         body: JSON.stringify({ name, folder: {}, "@microsoft.graph.conflictBehavior": "fail" })
       });
     } catch (error) {
-      // 409 = la carpeta ya existe; es correcto seguir
-      if (!String(error.message).includes("(409)")) throw error;
+      if (!String(error.message).includes("(409)")) throw error;   // 409 = ya existe
     }
   }
 
@@ -426,7 +483,6 @@
       return;
     }
 
-    // Archivos grandes: sesión de carga por fragmentos
     const session = await graph(`${base}:/createUploadSession`, {
       method: "POST",
       body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } })
@@ -444,7 +500,6 @@
     }
   }
 
-  // Sube todas las evidencias a Evidencias NC/<código>/ y devuelve el enlace a la carpeta
   async function uploadEvidenceFolder(code, files) {
     const root = config.graph.evidenceFolder;
     const folder = `${root}/${code}`;
@@ -468,7 +523,253 @@
     return { url: info?.webUrl || "", errors };
   }
 
-  // ---------- Registro ----------
+  // ---------- Evidencias: consulta y visualización ----------
+  const folderPath = (code) => `${config.graph.evidenceFolder}/${code}`;
+
+  async function listEvidence(code) {
+    try {
+      const data = await graph(
+        `/sites/${encodeURIComponent(state.siteId)}/drive/root:/${encodePath(folderPath(code))}:/children?$select=id,name,size,file&$top=200`
+      );
+      return (data.value || [])
+        .filter(item => item.file)
+        .map(item => ({
+          id: item.id,
+          name: item.name,
+          size: item.size || 0,
+          isImage: IMAGE_RE.test(item.name),
+          isPdf: PDF_RE.test(item.name)
+        }));
+    } catch (error) {
+      if (String(error.message).includes("(404)")) return [];   // sin carpeta = sin evidencias
+      throw error;
+    }
+  }
+
+  function blobUrl(blob) {
+    const url = URL.createObjectURL(blob);
+    state.blobUrls.add(url);
+    return url;
+  }
+
+  function releaseBlobs() {
+    state.blobUrls.forEach(url => URL.revokeObjectURL(url));
+    state.blobUrls.clear();
+    state.contentCache.clear();
+  }
+
+  async function contentUrl(file) {
+    const key = `full:${file.id}`;
+    if (state.contentCache.has(key)) return state.contentCache.get(key);
+    const blob = await graphBlob(
+      `/sites/${encodeURIComponent(state.siteId)}/drive/items/${file.id}/content`
+    );
+    const url = blobUrl(blob);
+    state.contentCache.set(key, url);
+    return url;
+  }
+
+  async function thumbUrl(file) {
+    const key = `thumb:${file.id}`;
+    if (state.contentCache.has(key)) return state.contentCache.get(key);
+    try {
+      const blob = await graphBlob(
+        `/sites/${encodeURIComponent(state.siteId)}/drive/items/${file.id}/thumbnails/0/medium/content`
+      );
+      const url = blobUrl(blob);
+      state.contentCache.set(key, url);
+      return url;
+    } catch {
+      return contentUrl(file);   // si no hay miniatura, usa el archivo completo
+    }
+  }
+
+  // ---------- Modal de detalle ----------
+  function syncBodyLock() {
+    const open = $("detail-modal").classList.contains("open") || $("viewer").classList.contains("open");
+    document.body.classList.toggle("modal-open", open);
+  }
+
+  async function openDetail(code) {
+    const rec = state.records.find(r => r.id === code);
+    if (!rec) return;
+
+    state.detailCode = code;
+    state.detailFiles = [];
+    $("detail-code").textContent = rec.id;
+    $("detail-title").textContent = rec.title || "Sin título";
+    $("detail-fields").innerHTML = [
+      ["Fecha de registro", dateLabel(rec.date)],
+      ["Área", rec.area],
+      ["Persona", rec.person],
+      ["Responsable", rec.responsible]
+    ].map(([label, value]) =>
+      `<div class="dl-item"><dt>${label}</dt><dd>${escapeHTML(value || "—")}</dd></div>`
+    ).join("");
+    $("detail-description").textContent = rec.description || "Sin descripción";
+    $("detail-evidence").innerHTML = '<div class="evidence-loading">Cargando evidencias…</div>';
+
+    $("detail-modal").classList.add("open");
+    $("detail-modal").setAttribute("aria-hidden", "false");
+    syncBodyLock();
+    $("detail-modal").querySelector(".modal-close").focus();
+
+    try {
+      const files = await listEvidence(code);
+      if (state.detailCode !== code) return;
+      state.detailFiles = files;
+      renderGallery(code, files);
+    } catch (error) {
+      console.error(error);
+      if (state.detailCode === code) {
+        $("detail-evidence").innerHTML = `<div class="evidence-empty">No se pudieron cargar las evidencias: ${escapeHTML(error.message)}</div>`;
+      }
+    }
+  }
+
+  function renderGallery(code, files) {
+    const box = $("detail-evidence");
+    if (!files.length) {
+      box.innerHTML = '<div class="evidence-empty">Esta no conformidad no tiene evidencias adjuntas.</div>';
+      return;
+    }
+    box.innerHTML = `<div class="gallery">${files.map((f, i) => `
+      <button class="gallery-card" type="button" data-index="${i}" aria-label="Ver ${escapeHTML(f.name)}">
+        <span class="gallery-thumb" id="thumb-${i}">
+          ${f.isImage
+            ? '<span class="thumb-loading"></span>'
+            : `<span class="file-icon">${f.isPdf ? "PDF" : "ARCHIVO"}</span>`}
+        </span>
+        <span class="gallery-name" title="${escapeHTML(f.name)}">${escapeHTML(f.name)}</span>
+        <small>${formatSize(f.size)}</small>
+      </button>`).join("")}</div>`;
+
+    files.forEach((f, i) => { if (f.isImage) loadThumb(code, f, i); });
+  }
+
+  async function loadThumb(code, file, index) {
+    try {
+      const url = await thumbUrl(file);
+      if (state.detailCode !== code) return;
+      const el = $(`thumb-${index}`);
+      if (el) el.innerHTML = `<img src="${url}" alt="${escapeHTML(file.name)}">`;
+    } catch {
+      if (state.detailCode !== code) return;
+      const el = $(`thumb-${index}`);
+      if (el) el.innerHTML = '<span class="file-icon">IMG</span>';
+    }
+  }
+
+  function closeDetail() {
+    closeViewer();
+    $("detail-modal").classList.remove("open");
+    $("detail-modal").setAttribute("aria-hidden", "true");
+    state.detailCode = null;
+    state.detailFiles = [];
+    releaseBlobs();
+    syncBodyLock();
+  }
+
+  // ---------- Visor de evidencias ----------
+  function openViewer(index) {
+    state.viewerIndex = index;
+    $("viewer").classList.add("open");
+    $("viewer").setAttribute("aria-hidden", "false");
+    syncBodyLock();
+    showViewerItem(index);
+  }
+
+  function closeViewer() {
+    $("viewer").classList.remove("open");
+    $("viewer").setAttribute("aria-hidden", "true");
+    $("viewer-body").innerHTML = "";
+    $("viewer-download").removeAttribute("href");
+    syncBodyLock();
+  }
+
+  async function showViewerItem(index) {
+    const files = state.detailFiles;
+    const file = files[index];
+    if (!file) return;
+
+    state.viewerIndex = index;
+    $("viewer-name").textContent = file.name;
+    $("viewer-count").textContent = `${index + 1} de ${files.length} · ${formatSize(file.size)}`;
+    $("viewer-prev").disabled = index === 0;
+    $("viewer-next").disabled = index === files.length - 1;
+    $("viewer-download").removeAttribute("href");
+
+    const body = $("viewer-body");
+    body.innerHTML = '<div class="viewer-loading"><span class="thumb-loading"></span><span>Cargando archivo…</span></div>';
+
+    try {
+      const url = await contentUrl(file);
+      if (state.viewerIndex !== index || !$("viewer").classList.contains("open")) return;
+
+      const dl = $("viewer-download");
+      dl.href = url;
+      dl.download = file.name;
+
+      if (file.isImage) {
+        body.innerHTML = `<img class="viewer-img" src="${url}" alt="${escapeHTML(file.name)}">`;
+      } else if (file.isPdf) {
+        body.innerHTML = `<iframe class="viewer-frame" src="${url}" title="${escapeHTML(file.name)}"></iframe>`;
+      } else {
+        body.innerHTML = `<div class="viewer-fallback"><p>Este tipo de archivo no tiene vista previa.</p><a class="viewer-btn" href="${url}" download="${escapeHTML(file.name)}">Descargar archivo</a></div>`;
+      }
+    } catch (error) {
+      console.error(error);
+      if (state.viewerIndex === index) {
+        body.innerHTML = `<div class="viewer-fallback"><p>No se pudo cargar el archivo.</p><small>${escapeHTML(error.message)}</small></div>`;
+      }
+    }
+  }
+
+  // ---------- Eventos de modales y tablas ----------
+  $("viewer-prev").addEventListener("click", () => showViewerItem(state.viewerIndex - 1));
+  $("viewer-next").addEventListener("click", () => showViewerItem(state.viewerIndex + 1));
+
+  document.querySelectorAll("[data-close]").forEach(el =>
+    el.addEventListener("click", () => {
+      if (el.dataset.close === "viewer") closeViewer();
+      else closeDetail();
+    })
+  );
+
+  $("viewer-stage").addEventListener("click", (event) => {
+    if (event.target === event.currentTarget || event.target.id === "viewer-body") closeViewer();
+  });
+
+  $("detail-evidence").addEventListener("click", (event) => {
+    const card = event.target.closest(".gallery-card");
+    if (card) openViewer(Number(card.dataset.index));
+  });
+
+  function onRowActivate(event) {
+    const row = event.target.closest("tr[data-code]");
+    if (row) openDetail(row.dataset.code);
+  }
+  $("records-table").addEventListener("click", onRowActivate);
+  $("dashboard-table").addEventListener("click", onRowActivate);
+  [$("records-table"), $("dashboard-table")].forEach(tbody =>
+    tbody.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") onRowActivate(event);
+    })
+  );
+
+  document.addEventListener("keydown", (event) => {
+    if ($("viewer").classList.contains("open")) {
+      if (event.key === "Escape") closeViewer();
+      if (event.key === "ArrowLeft" && state.viewerIndex > 0) showViewerItem(state.viewerIndex - 1);
+      if (event.key === "ArrowRight" && state.viewerIndex < state.detailFiles.length - 1) {
+        showViewerItem(state.viewerIndex + 1);
+      }
+    } else if ($("detail-modal").classList.contains("open") && event.key === "Escape") {
+      closeDetail();
+    }
+  });
+
+  // ---------- Registro de nueva no conformidad ----------
   $("nc-form").addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -512,8 +813,8 @@
         }
       );
 
-      // Evidencias
       const failedFiles = [];
+      let hasEvidence = false;
       if (state.evidence.length) {
         try {
           const { url, errors } = await uploadEvidenceFolder(code, state.evidence);
@@ -528,6 +829,7 @@
               }
             );
           }
+          hasEvidence = state.evidence.length > errors.length;
         } catch (error) {
           console.error(error);
           failedFiles.push(`Evidencias: ${error.message}`);
@@ -535,12 +837,14 @@
       }
 
       state.records.unshift({
+        itemId: created.id,
         id: code,
         title: values.titulo,
         area: values.area,
         description: values.descripcion,
         responsible: values.responsable,
         person: values.persona,
+        hasEvidence,
         date: created?.createdDateTime || new Date().toISOString()
       });
 
@@ -576,6 +880,7 @@
     $("description-count").textContent = event.target.value.length;
   });
 
+  // ---------- Arranque ----------
   (async () => {
     try {
       await initMicrosoft();
