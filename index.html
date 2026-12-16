@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="es">
 <head>
@@ -14,6 +13,249 @@
 
   <link rel="stylesheet" href="styles.css">
   <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
+
+  <style>
+    /* Estilos complementarios para columnas completas y visor de evidencias */
+    .table-wrap {
+      overflow-x: auto;
+      width: 100%;
+    }
+    .table-wrap table {
+      min-width: 1050px;
+    }
+    .desc-cell {
+      max-width: 280px;
+      white-space: normal;
+      line-height: 1.4;
+      color: #475569;
+      font-size: 0.875rem;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .evidence-thumbs {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      min-width: 150px;
+    }
+    .ev-thumb-btn {
+      position: relative;
+      width: 44px;
+      height: 44px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      padding: 0;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .ev-thumb-btn:hover {
+      transform: translateY(-2px);
+      border-color: #102a56;
+      box-shadow: 0 4px 10px rgba(16, 42, 86, 0.18);
+    }
+    .ev-thumb-btn img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .ev-file-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 9px;
+      border-radius: 7px;
+      background: #eff6ff;
+      color: #1e40af;
+      border: 1px solid #bfdbfe;
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-decoration: none;
+      max-width: 140px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .ev-file-chip:hover {
+      background: #dbeafe;
+    }
+    .ev-empty {
+      color: #94a3b8;
+      font-size: 0.82rem;
+    }
+    .file-drop.dragover {
+      border-color: #102a56;
+      background: #eff6ff;
+    }
+    .evidence-item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      background: #f8fafc;
+      margin-top: 8px;
+    }
+    .evidence-item-preview {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .evidence-item-preview img {
+      width: 38px;
+      height: 38px;
+      border-radius: 6px;
+      object-fit: cover;
+      border: 1px solid #cbd5e1;
+      flex-shrink: 0;
+    }
+    .evidence-item-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: #1e293b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .evidence-remove-btn {
+      background: #fee2e2;
+      color: #b91c1c;
+      border: none;
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .evidence-remove-btn:hover {
+      background: #fecaca;
+    }
+
+    /* Lightbox Modal */
+    .lightbox-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      padding: 20px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    .lightbox-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .lightbox-card {
+      background: #ffffff;
+      border-radius: 14px;
+      max-width: 920px;
+      width: 100%;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);
+    }
+    .lightbox-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      border-bottom: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .lightbox-title-wrap strong {
+      display: block;
+      font-size: 0.95rem;
+      color: #0f172a;
+    }
+    .lightbox-title-wrap small {
+      color: #64748b;
+      font-size: 0.8rem;
+    }
+    .lightbox-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .lightbox-btn {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      color: #1e293b;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .lightbox-btn:hover {
+      background: #f1f5f9;
+    }
+    .lightbox-close {
+      background: #102a56;
+      color: #ffffff;
+      border: none;
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+    .lightbox-body {
+      position: relative;
+      background: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 360px;
+      max-height: 72vh;
+      overflow: auto;
+      padding: 16px;
+    }
+    .lightbox-body img {
+      max-width: 100%;
+      max-height: 68vh;
+      border-radius: 8px;
+      object-fit: contain;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+    }
+    .lightbox-nav {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      background: rgba(255, 255, 255, 0.92);
+      color: #0f172a;
+      border: none;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      font-size: 1.2rem;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    }
+    .lightbox-nav:hover {
+      background: #ffffff;
+    }
+    .lightbox-prev { left: 16px; }
+    .lightbox-next { right: 16px; }
+  </style>
 </head>
 
 <body>
@@ -112,7 +354,6 @@
     <!-- ================================================= -->
     <!-- PANEL GENERAL -->
     <!-- ================================================= -->
-
     <section class="view active" id="view-dashboard">
 
       <div class="page-heading">
@@ -220,13 +461,13 @@
 
       </div>
 
-      <!-- TABLA RECIENTE -->
+      <!-- TABLA RECIENTE CON TODAS LAS COLUMNAS -->
       <section class="panel table-panel">
         <div class="panel-heading">
           <div>
             <div class="section-overline">ACTUALIZACIONES</div>
             <h2>Últimas no conformidades</h2>
-            <p>Consulta rápida de los registros más recientes.</p>
+            <p>Consulta rápida de los registros más recientes con sus evidencias.</p>
           </div>
 
           <button class="text-button" data-go="records">Ver todos los registros <span>→</span></button>
@@ -239,9 +480,11 @@
                 <th>CÓDIGO</th>
                 <th>FECHA</th>
                 <th>TÍTULO</th>
+                <th>DESCRIPCIÓN</th>
                 <th>ÁREA</th>
                 <th>PERSONA</th>
                 <th>RESPONSABLE</th>
+                <th>EVIDENCIAS</th>
               </tr>
             </thead>
             <tbody id="dashboard-table"></tbody>
@@ -254,7 +497,6 @@
     <!-- ================================================= -->
     <!-- REGISTROS -->
     <!-- ================================================= -->
-
     <section class="view" id="view-records">
 
       <div class="page-heading">
@@ -283,7 +525,7 @@
 
           <div class="search-box">
             <span>⌕</span>
-            <input id="search-input" type="search" placeholder="Buscar por título, persona, responsable o código...">
+            <input id="search-input" type="search" placeholder="Buscar por título, descripción, persona, responsable o código...">
           </div>
 
           <select id="area-filter">
@@ -311,10 +553,12 @@
               <tr>
                 <th>CÓDIGO</th>
                 <th>FECHA</th>
-                <th>TÍTULO / DESCRIPCIÓN</th>
+                <th>TÍTULO</th>
+                <th>DESCRIPCIÓN</th>
                 <th>ÁREA</th>
                 <th>PERSONA</th>
                 <th>RESPONSABLE</th>
+                <th>EVIDENCIAS</th>
               </tr>
             </thead>
             <tbody id="records-table"></tbody>
@@ -333,7 +577,6 @@
     <!-- ================================================= -->
     <!-- NUEVA NO CONFORMIDAD -->
     <!-- ================================================= -->
-
     <section class="view" id="view-new">
 
       <div class="page-heading">
@@ -450,7 +693,7 @@
           </div>
 
           <label class="file-drop" id="file-drop">
-            <input id="evidence" type="file" multiple>
+            <input id="evidence" type="file" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt">
             <span class="upload-icon">↑</span>
             <strong>Arrastra tus archivos aquí</strong>
             <span class="upload-subtitle">o haz clic para seleccionar desde tu equipo</span>
@@ -493,6 +736,27 @@
     </footer>
 
   </main>
+</div>
+
+<!-- VISOR LIGHTBOX DE EVIDENCIAS -->
+<div class="lightbox-backdrop" id="evidence-lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+  <div class="lightbox-card">
+    <div class="lightbox-header">
+      <div class="lightbox-title-wrap">
+        <strong id="lightbox-title">Evidencia</strong>
+        <small id="lightbox-subtitle">1 de 1</small>
+      </div>
+      <div class="lightbox-actions">
+        <a id="lightbox-open-tab" class="lightbox-btn" href="#" target="_blank" rel="noopener noreferrer">Abrir original ↗</a>
+        <button type="button" class="lightbox-close" id="lightbox-close" aria-label="Cerrar visor">✕</button>
+      </div>
+    </div>
+    <div class="lightbox-body">
+      <button type="button" class="lightbox-nav lightbox-prev" id="lightbox-prev" aria-label="Anterior">‹</button>
+      <img id="lightbox-img" src="" alt="Vista previa de evidencia">
+      <button type="button" class="lightbox-nav lightbox-next" id="lightbox-next" aria-label="Siguiente">›</button>
+    </div>
+  </div>
 </div>
 
 <!-- NOTIFICACIONES -->

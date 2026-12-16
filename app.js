@@ -7,6 +7,7 @@
   const MAX_FILE_MB = 25;
   const SIMPLE_UPLOAD_MAX = 4 * 1024 * 1024;   // Graph: subida simple hasta 4 MB
   const CHUNK_SIZE = 5 * 1024 * 1024;          // múltiplo de 320 KiB
+  const EVIDENCE_ROOT_FOLDER = config?.graph?.evidenceFolder || "EvidenciasNC";
 
   const state = {
     records: [],
@@ -14,33 +15,51 @@
     siteId: null,
     listId: null,
     columns: {},
+    columnTypes: {},
     currentUser: "",
-    evidence: []       // File[]
+    evidence: [],       // File[] seleccionados en el formulario
+    lightbox: {
+      items: [],
+      index: 0,
+      recordCode: ""
+    }
   };
 
   const todayISO = () => {
     const d = new Date();
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   };
+
   const normalize = (value = "") => String(value)
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]/g, "");
+
   const escapeHTML = (v = "") => String(v).replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[c]));
+
   const initials = (name = "U") => String(name).trim().split(/\s+/).slice(0, 2)
     .map(x => x[0] || "").join("").toUpperCase();
+
   const dateLabel = (value) => {
     if (!value) return "—";
     const d = new Date(value);
     return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("es-PE");
   };
+
   const formatSize = (bytes) => {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   };
-  const encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
+
+  const encodePath = (p) => p.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+
+  const isImageName = (nameOrUrl = "") => {
+    const clean = String(nameOrUrl).split("?")[0].toLowerCase();
+    return /\.(jpg|jpeg|png|gif|webp|bmp|svg|avif)$/i.test(clean);
+  };
+
   const toast = (message) => {
     const el = $("toast");
     if (!el) return;
@@ -62,9 +81,12 @@
       el.classList.toggle("active", el.dataset.view === view)
     );
     $("breadcrumb-current").textContent = ({
-      dashboard: "Panel general", records: "Registros", new: "Nueva no conformidad"
+      dashboard: "Panel general",
+      records: "Registros",
+      new: "Nueva no conformidad"
     })[view] || "Panel general";
     $("sidebar").classList.remove("open");
+
     if (view === "new") {
       $("date").value = todayISO();
       updateNextCode();
@@ -93,9 +115,11 @@
       const result = await msalApp.acquireTokenSilent(request);
       return result.accessToken;
     } catch (error) {
-      if (error && (error.name === "InteractionRequiredAuthError" ||
-          error.errorCode === "interaction_required" ||
-          error.errorCode === "consent_required")) {
+      if (error && (
+        error.name === "InteractionRequiredAuthError" ||
+        error.errorCode === "interaction_required" ||
+        error.errorCode === "consent_required"
+      )) {
         const result = await msalApp.acquireTokenPopup(request);
         return result.accessToken;
       }
@@ -109,17 +133,22 @@
     const url = path.startsWith("https://")
       ? path
       : `https://graph.microsoft.com/v1.0${path}`;
+
+    const isBinary = options.body instanceof Blob || options.body instanceof ArrayBuffer || ArrayBuffer.isView(options.body);
+
     const response = await fetch(url, {
       ...options,
       headers: {
         Authorization: `Bearer ${token}`,
-        ...(options.body && !(options.body instanceof Blob) ? { "Content-Type": "application/json" } : {}),
+        ...(options.body && !isBinary ? { "Content-Type": "application/json" } : {}),
         ...(options.headers || {})
       }
     });
+
     const raw = await response.text();
     let data = null;
     try { data = raw ? JSON.parse(raw) : null; } catch { data = raw; }
+
     if (!response.ok) {
       const detail = data?.error?.message || raw || response.statusText;
       throw new Error(`Microsoft Graph (${response.status}): ${detail}`);
@@ -155,18 +184,20 @@
     state.listId = list.id;
 
     const columns = await getAllPages(
-      `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/columns?$select=name,displayName&$top=200`
+      `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/columns?$top=200`
     );
 
-        const aliases = {
+    const aliases = {
       titulo: ["titulo", "title"],
       codigonc: ["codigonc"],
       area: ["area"],
       descripcion: ["descripcion"],
-      responsable: ["responsable1"],
-      persona: ["personap"]
+      responsable: ["responsable1", "responsable"],
+      persona: ["personap", "persona"]
     };
-    const optional = { evidencia: ["evidencias", "evidencia"] };
+    const optional = {
+      evidencia: ["evidencias", "evidencia", "adjuntos"]
+    };
 
     for (const [key, candidates] of Object.entries(aliases)) {
       const column = columns.find(c =>
@@ -178,13 +209,16 @@
         throw new Error(`No se encontró la columna "${key}" en SharePoint. Columnas detectadas: ${available || "ninguna"}. Revisa el nombre de la columna.`);
       }
       state.columns[key] = column.name;
+      state.columnTypes[key] = column.hyperlinkOrPicture ? "hyperlink" : "text";
     }
+
     for (const [key, candidates] of Object.entries(optional)) {
       const column = columns.find(c =>
         candidates.includes(normalize(c.displayName)) ||
         candidates.includes(normalize(c.name))
       );
       state.columns[key] = column ? column.name : null;
+      state.columnTypes[key] = column?.hyperlinkOrPicture ? "hyperlink" : "text";
     }
   }
 
@@ -235,6 +269,94 @@
     }
   });
 
+  // ---------- Parseo y carga de evidencias ----------
+  function parseEvidencesFromField(rawValue) {
+    if (!rawValue) return [];
+
+    // Si es columna tipo Hyperlink/Picture en SharePoint ({ Url, Description })
+    if (typeof rawValue === "object" && !Array.isArray(rawValue)) {
+      const url = rawValue.Url || rawValue.url || "";
+      if (!url) return [];
+      const name = rawValue.Description || decodeURIComponent(url.split("/").pop().split("?")[0]) || "Evidencia";
+      return [{ name, url, previewUrl: url, isImage: isImageName(name) || isImageName(url) }];
+    }
+
+    const str = String(rawValue).trim();
+    if (!str) return [];
+
+    // Si es JSON guardado por esta app
+    if (str.startsWith("[")) {
+      try {
+        const arr = JSON.parse(str);
+        if (Array.isArray(arr)) {
+          return arr.filter(x => x && (x.url || x.Url)).map(x => {
+            const url = x.url || x.Url;
+            const name = x.name || decodeURIComponent(url.split("/").pop().split("?")[0]) || "Evidencia";
+            return {
+              name,
+              url,
+              previewUrl: x.previewUrl || url,
+              isImage: typeof x.isImage === "boolean" ? x.isImage : (isImageName(name) || isImageName(url))
+            };
+          });
+        }
+      } catch {
+        // continúa al parseo por líneas
+      }
+    }
+
+    // Si son URLs separadas por salto de línea o coma
+    return str
+      .split(/[\n,]+/)
+      .map(s => s.trim())
+      .filter(s => /^https?:\/\//i.test(s))
+      .map(url => {
+        const name = decodeURIComponent(url.split("/").pop().split("?")[0]) || "Evidencia";
+        return { name, url, previewUrl: url, isImage: isImageName(name) || isImageName(url) };
+      });
+  }
+
+  // Obtiene también los archivos reales de la carpeta Drive del registro (con thumbnail autenticado para imágenes privadas de SharePoint)
+  async function fetchDriveEvidencesByFolder() {
+    const map = new Map();
+    if (!state.siteId) return map;
+
+    try {
+      const folders = await getAllPages(
+        `/sites/${encodeURIComponent(state.siteId)}/drive/root:/${encodePath(EVIDENCE_ROOT_FOLDER)}:/children?$select=id,name,folder&$top=500`
+      );
+
+      await Promise.all(
+        folders.filter(f => f.folder).map(async (folder) => {
+          try {
+            const files = await getAllPages(
+              `/sites/${encodeURIComponent(state.siteId)}/drive/items/${encodeURIComponent(folder.id)}/children?$select=id,name,webUrl,@microsoft.graph.downloadUrl&$expand=thumbnails&$top=50`
+            );
+            const parsedFiles = files.map(file => {
+              const thumb = file.thumbnails?.[0]?.large?.url || file.thumbnails?.[0]?.medium?.url || "";
+              const downloadUrl = file["@microsoft.graph.downloadUrl"] || "";
+              const isImg = isImageName(file.name);
+              return {
+                name: file.name,
+                url: file.webUrl || downloadUrl,
+                previewUrl: isImg ? (downloadUrl || thumb || file.webUrl) : (file.webUrl || downloadUrl),
+                isImage: isImg
+              };
+            });
+            if (parsedFiles.length) {
+              map.set(folder.name, parsedFiles);
+            }
+          } catch {
+            // ignorar carpeta individual inaccesible
+          }
+        })
+      );
+    } catch {
+      // Si aún no existe la carpeta EvidenciasNC en Drive, no interrumpe la carga
+    }
+    return map;
+  }
+
   function fieldValue(fields, key) {
     const internalName = state.columns[key];
     return internalName ? (fields?.[internalName] ?? "") : "";
@@ -250,18 +372,37 @@
       if (!state.siteId || !state.listId || !Object.keys(state.columns).length) {
         await resolveSharePoint();
       }
-      const items = await getAllPages(
-        `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items?$expand=fields&$top=500`
-      );
+
+      const [items, driveEvidenceMap] = await Promise.all([
+        getAllPages(
+          `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items?$expand=fields&$top=500`
+        ),
+        fetchDriveEvidencesByFolder()
+      ]);
+
       state.records = items.map(item => {
         const f = item.fields || {};
+        const code = String(fieldValue(f, "codigonc") || `NC-${item.id}`);
+        const fieldEvidences = parseEvidencesFromField(fieldValue(f, "evidencia"));
+        const folderEvidences = driveEvidenceMap.get(code) || [];
+
+        // Prioriza los archivos de Drive (tienen previewUrl directa sin bloqueo de cookies) y fusiona los de la columna
+        const merged = [...folderEvidences];
+        fieldEvidences.forEach(fe => {
+          if (!merged.some(m => m.name === fe.name || m.url === fe.url)) {
+            merged.push(fe);
+          }
+        });
+
         return {
-          id: String(fieldValue(f, "codigonc") || `NC-${item.id}`),
+          itemId: item.id,
+          id: code,
           title: String(fieldValue(f, "titulo") || ""),
           area: String(fieldValue(f, "area") || ""),
           description: String(fieldValue(f, "descripcion") || ""),
           responsible: String(fieldValue(f, "responsable") || ""),
           person: String(fieldValue(f, "persona") || ""),
+          evidences: merged,
           date: item.createdDateTime || item.lastModifiedDateTime || ""
         };
       }).sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -290,13 +431,68 @@
     if ($("codigonc")) $("codigonc").value = nextCode();
   }
 
+  // ---------- Renderizado de celdas de Evidencia ----------
+  function renderEvidenceCell(record) {
+    const items = record.evidences || [];
+    if (!items.length) {
+      return '<span class="ev-empty">Sin evidencias</span>';
+    }
+
+    const encodedCode = encodeURIComponent(record.id);
+    const htmlItems = items.map((ev, idx) => {
+      if (ev.isImage) {
+        return `
+          <button type="button"
+                  class="ev-thumb-btn"
+                  data-open-evidence="${encodedCode}"
+                  data-ev-index="${idx}"
+                  title="Ver imagen: ${escapeHTML(ev.name)}">
+            <img src="${escapeHTML(ev.previewUrl || ev.url)}"
+                 alt="${escapeHTML(ev.name)}"
+                 loading="lazy"
+                 onerror="this.onerror=null;this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2244%22 height=%2244%22><rect width=%22100%25%22 height=%22100%25%22 fill=%22%23e2e8f0%22/><text x=%2250%25%22 y=%2255%25%22 font-size=%2214%22 text-anchor=%22middle%22 fill=%22%23475569%22>IMG</text></svg>';">
+          </button>`;
+      }
+      return `
+        <a class="ev-file-chip"
+           href="${escapeHTML(ev.url)}"
+           target="_blank"
+           rel="noopener noreferrer"
+           title="${escapeHTML(ev.name)}">
+          📄 ${escapeHTML(ev.name)}
+        </a>`;
+    }).join("");
+
+    return `<div class="evidence-thumbs">${htmlItems}</div>`;
+  }
+
+  function renderRecordRow(r, useAreaPill = false) {
+    const areaHtml = useAreaPill
+      ? `<span class="area-pill">${escapeHTML(r.area)}</span>`
+      : escapeHTML(r.area);
+
+    return `
+      <tr>
+        <td><span class="code">${escapeHTML(r.id)}</span></td>
+        <td>${dateLabel(r.date)}</td>
+        <td><strong>${escapeHTML(r.title)}</strong></td>
+        <td><div class="desc-cell" title="${escapeHTML(r.description)}">${escapeHTML(r.description || "—")}</div></td>
+        <td>${areaHtml}</td>
+        <td>${escapeHTML(r.person)}</td>
+        <td>${escapeHTML(r.responsible)}</td>
+        <td>${renderEvidenceCell(r)}</td>
+      </tr>`;
+  }
+
   function render() {
     const records = state.records;
     $("stat-total").textContent = records.length;
+
     const now = new Date();
     const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
     $("stat-month").textContent = records.filter(r => String(r.date).startsWith(month)).length;
     $("stat-areas").textContent = new Set(records.map(r => r.area).filter(Boolean)).size;
+
     const week = new Date();
     week.setDate(week.getDate() - 7);
     $("stat-week").textContent = records.filter(r => r.date && new Date(r.date) >= week).length;
@@ -306,23 +502,36 @@
     const max = Math.max(1, ...Object.values(counts));
     $("area-breakdown").innerHTML = Object.entries(counts)
       .sort((a, b) => b[1] - a[1])
-      .map(([name, n]) => `<div class="area-row"><div class="area-label"><span>${escapeHTML(name)}</span><strong>${n}</strong></div><div class="bar-track"><i style="width:${n / max * 100}%"></i></div></div>`)
+      .map(([name, n]) => `
+        <div class="area-row">
+          <div class="area-label"><span>${escapeHTML(name)}</span><strong>${n}</strong></div>
+          <div class="bar-track"><i style="width:${n / max * 100}%"></i></div>
+        </div>`)
       .join("") || '<div class="empty-state compact">Aún no hay registros.</div>';
 
-    $("recent-list").innerHTML = records.slice(0, 4).map(r =>
-      `<div class="recent-item"><span class="recent-mark">${escapeHTML(initials(r.person))}</span><div><strong>${escapeHTML(r.title)}</strong><small>${escapeHTML(r.area)} · ${dateLabel(r.date)}</small></div><span class="recent-code">${escapeHTML(r.id)}</span></div>`
+    $("recent-list").innerHTML = records.slice(0, 4).map(r => `
+      <div class="recent-item">
+        <span class="recent-mark">${escapeHTML(initials(r.person))}</span>
+        <div>
+          <strong>${escapeHTML(r.title)}</strong>
+          <small>${escapeHTML(r.area)} · ${dateLabel(r.date)}${r.evidences?.length ? ` · ${r.evidences.length} evid.` : ""}</small>
+        </div>
+        <span class="recent-code">${escapeHTML(r.id)}</span>
+      </div>`
     ).join("") || '<div class="empty-state compact">Aún no hay actividad.</div>';
 
-    $("dashboard-table").innerHTML = records.slice(0, 5).map(r =>
-      `<tr><td><span class="code">${escapeHTML(r.id)}</span></td><td>${dateLabel(r.date)}</td><td><strong>${escapeHTML(r.title)}</strong></td><td>${escapeHTML(r.area)}</td><td>${escapeHTML(r.person)}</td><td>${escapeHTML(r.responsible)}</td></tr>`
-    ).join("") || '<tr><td colspan="6" class="empty-cell">Todavía no hay registros.</td></tr>';
+    $("dashboard-table").innerHTML = records.slice(0, 5)
+      .map(r => renderRecordRow(r, false))
+      .join("") || '<tr><td colspan="8" class="empty-cell">Todavía no hay registros.</td></tr>';
 
     const areas = [...new Set(records.map(r => r.area).filter(Boolean))].sort();
     $("area-filter").innerHTML = '<option value="">Todas las áreas</option>' +
       areas.map(a => `<option value="${escapeHTML(a)}">${escapeHTML(a)}</option>`).join("");
+
     const years = [...new Set(records.map(r => r.date ? String(new Date(r.date).getFullYear()) : "").filter(Boolean))].sort().reverse();
     $("year-filter").innerHTML = '<option value="">Todos los años</option>' +
       years.map(y => `<option value="${y}">${y}</option>`).join("");
+
     renderTable();
   }
 
@@ -330,16 +539,16 @@
     const q = $("search-input").value.toLowerCase().trim();
     const area = $("area-filter").value;
     const year = $("year-filter").value;
+
     const list = state.records.filter(r =>
       (!area || r.area === area) &&
       (!year || (r.date && String(new Date(r.date).getFullYear()) === year)) &&
       [r.id, r.title, r.description, r.person, r.responsible, r.area].join(" ").toLowerCase().includes(q)
     );
+
     $("result-count").textContent = `${list.length} ${list.length === 1 ? "registro" : "registros"}`;
     $("records-empty").classList.toggle("hidden", list.length > 0);
-    $("records-table").innerHTML = list.map(r =>
-      `<tr><td><span class="code">${escapeHTML(r.id)}</span></td><td>${dateLabel(r.date)}</td><td><strong>${escapeHTML(r.title)}</strong><small class="table-description">${escapeHTML(r.description)}</small></td><td><span class="area-pill">${escapeHTML(r.area)}</span></td><td>${escapeHTML(r.person)}</td><td>${escapeHTML(r.responsible)}</td></tr>`
-    ).join("");
+    $("records-table").innerHTML = list.map(r => renderRecordRow(r, true)).join("");
   }
 
   ["search-input", "area-filter", "year-filter"].forEach(id =>
@@ -352,235 +561,340 @@
     renderTable();
   });
 
-  // ---------- Evidencias ----------
-  function renderEvidence() {
-    $("evidence-list").innerHTML = state.evidence.map((file, i) =>
-      `<li class="evidence-item"><span class="evidence-name" title="${escapeHTML(file.name)}">${escapeHTML(file.name)}</span><small>${formatSize(file.size)}</small><button type="button" class="evidence-remove" data-index="${i}" aria-label="Quitar ${escapeHTML(file.name)}">✕</button></li>`
-    ).join("");
-    $("evidence-count").textContent = `${state.evidence.length} / ${MAX_FILES} archivos`;
+  // ---------- Lightbox Visor de Imágenes ----------
+  function openLightbox(recordCode, startIndex = 0) {
+    const record = state.records.find(r => r.id === recordCode);
+    if (!record) return;
+    const images = (record.evidences || []).filter(e => e.isImage);
+    if (!images.length) return;
+
+    // Ajustar el índice respecto solo a las imágenes del registro
+    const clickedItem = record.evidences[startIndex];
+    const imageIndex = Math.max(0, images.findIndex(img => img.url === clickedItem?.url));
+
+    state.lightbox = {
+      items: images,
+      index: imageIndex,
+      recordCode: record.id
+    };
+    updateLightboxView();
+    $("evidence-lightbox").classList.add("open");
   }
 
-  function addEvidence(fileList) {
-    const files = Array.from(fileList || []);
-    for (const file of files) {
+  function updateLightboxView() {
+    const { items, index, recordCode } = state.lightbox;
+    const current = items[index];
+    if (!current) return;
+
+    $("lightbox-title").textContent = `${recordCode} · ${current.name}`;
+    $("lightbox-subtitle").textContent = `Imagen ${index + 1} de ${items.length}`;
+    $("lightbox-img").src = current.previewUrl || current.url;
+    $("lightbox-img").alt = current.name;
+    $("lightbox-open-tab").href = current.url;
+
+    const showNav = items.length > 1;
+    $("lightbox-prev").style.display = showNav ? "block" : "none";
+    $("lightbox-next").style.display = showNav ? "block" : "none";
+  }
+
+  function closeLightbox() {
+    $("evidence-lightbox").classList.remove("open");
+    $("lightbox-img").src = "";
+  }
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-open-evidence]");
+    if (btn) {
+      const code = decodeURIComponent(btn.dataset.openEvidence);
+      const idx = Number(btn.dataset.evIndex || 0);
+      openLightbox(code, idx);
+    }
+  });
+
+  $("lightbox-close").addEventListener("click", closeLightbox);
+  $("evidence-lightbox").addEventListener("click", (e) => {
+    if (e.target === $("evidence-lightbox")) closeLightbox();
+  });
+  $("lightbox-prev").addEventListener("click", () => {
+    const len = state.lightbox.items.length;
+    state.lightbox.index = (state.lightbox.index - 1 + len) % len;
+    updateLightboxView();
+  });
+  $("lightbox-next").addEventListener("click", () => {
+    const len = state.lightbox.items.length;
+    state.lightbox.index = (state.lightbox.index + 1) % len;
+    updateLightboxView();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!$("evidence-lightbox").classList.contains("open")) return;
+    if (e.key === "Escape") closeLightbox();
+    if (e.key === "ArrowLeft") $("lightbox-prev").click();
+    if (e.key === "ArrowRight") $("lightbox-next").click();
+  });
+
+  // ---------- Evidencias en el Formulario ----------
+  function renderEvidence() {
+    const listEl = $("evidence-list");
+    $("evidence-count").textContent = `${state.evidence.length} / ${MAX_FILES} archivos`;
+
+    listEl.innerHTML = state.evidence.map((file, idx) => {
+      const isImg = file.type.startsWith("image/") || isImageName(file.name);
+      const thumbHtml = isImg
+        ? `<img src="${URL.createObjectURL(file)}" alt="${escapeHTML(file.name)}">`
+        : `<span>📄</span>`;
+
+      return `
+        <li class="evidence-item-row">
+          <div class="evidence-item-preview">
+            ${thumbHtml}
+            <div>
+              <div class="evidence-item-name">${escapeHTML(file.name)}</div>
+              <small>${formatSize(file.size)}</small>
+            </div>
+          </div>
+          <button type="button" class="evidence-remove-btn" data-remove-ev="${idx}">Quitar</button>
+        </li>`;
+    }).join("");
+  }
+
+  function addFiles(fileList) {
+    const incoming = Array.from(fileList || []);
+    for (const file of incoming) {
       if (state.evidence.length >= MAX_FILES) {
-        toast(`Máximo ${MAX_FILES} archivos por registro.`);
+        toast(`Máximo ${MAX_FILES} archivos permitidos.`);
         break;
       }
       if (file.size > MAX_FILE_MB * 1024 * 1024) {
-        toast(`"${file.name}" supera los ${MAX_FILE_MB} MB.`);
+        toast(`"${file.name}" supera el límite de ${MAX_FILE_MB} MB.`);
         continue;
       }
-      if (state.evidence.some(f => f.name === file.name && f.size === file.size)) continue;
-      state.evidence.push(file);
+      const exists = state.evidence.some(f => f.name === file.name && f.size === file.size);
+      if (!exists) {
+        state.evidence.push(file);
+      }
     }
     renderEvidence();
   }
 
-  $("evidence").addEventListener("change", (event) => {
-    addEvidence(event.target.files);
-    event.target.value = "";
+  $("evidence").addEventListener("change", (e) => {
+    addFiles(e.target.files);
+    e.target.value = "";
   });
 
-  const dropZone = $("file-drop");
-  ["dragenter", "dragover"].forEach(type =>
-    dropZone.addEventListener(type, (event) => {
-      event.preventDefault();
-      dropZone.classList.add("dragover");
-    })
-  );
-  ["dragleave", "drop"].forEach(type =>
-    dropZone.addEventListener(type, (event) => {
-      event.preventDefault();
-      dropZone.classList.remove("dragover");
-    })
-  );
-  dropZone.addEventListener("drop", (event) => addEvidence(event.dataTransfer?.files));
-
-  $("evidence-list").addEventListener("click", (event) => {
-    const btn = event.target.closest(".evidence-remove");
+  $("evidence-list").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remove-ev]");
     if (!btn) return;
-    state.evidence.splice(Number(btn.dataset.index), 1);
+    const idx = Number(btn.dataset.removeEv);
+    state.evidence.splice(idx, 1);
     renderEvidence();
   });
 
-  async function ensureFolder(parent, name) {
-    const ref = parent ? `root:/${encodePath(parent)}:` : "root";
+  const fileDrop = $("file-drop");
+  ["dragenter", "dragover"].forEach(evt =>
+    fileDrop.addEventListener(evt, (e) => {
+      e.preventDefault();
+      fileDrop.classList.add("dragover");
+    })
+  );
+  ["dragleave", "drop"].forEach(evt =>
+    fileDrop.addEventListener(evt, (e) => {
+      e.preventDefault();
+      fileDrop.classList.remove("dragover");
+    })
+  );
+  fileDrop.addEventListener("drop", (e) => {
+    if (e.dataTransfer?.files?.length) {
+      addFiles(e.dataTransfer.files);
+    }
+  });
+
+  // ---------- Contador de caracteres y búsqueda de personas M365 ----------
+  $("description").addEventListener("input", (e) => {
+    $("description-count").textContent = e.target.value.length;
+  });
+
+  let peopleTimer = null;
+  async function searchPeople(term) {
+    if (!state.account || term.trim().length < 2) return;
     try {
-      await graph(`/sites/${encodeURIComponent(state.siteId)}/drive/${ref}/children`, {
-        method: "POST",
-        body: JSON.stringify({ name, folder: {}, "@microsoft.graph.conflictBehavior": "fail" })
-      });
-    } catch (error) {
-      // 409 = la carpeta ya existe; es correcto seguir
-      if (!String(error.message).includes("(409)")) throw error;
+      const clean = term.trim().replace(/'/g, "''");
+      const data = await graph(
+        `/users?$filter=startswith(displayName,'${encodeURIComponent(clean)}') or startswith(mail,'${encodeURIComponent(clean)}')&$select=displayName,mail&$top=10`
+      );
+      $("people-options").innerHTML = (data.value || [])
+        .map(u => `<option value="${escapeHTML(u.displayName)}">${escapeHTML(u.mail || "")}</option>`)
+        .join("");
+    } catch {
+      // Silencioso si no hay permiso User.ReadBasic.All
     }
   }
 
-  async function uploadFile(folderPath, file) {
-    const itemPath = `root:/${encodePath(folderPath)}/${encodeURIComponent(file.name)}`;
-    const base = `/sites/${encodeURIComponent(state.siteId)}/drive/${itemPath}`;
+  ["persona", "responsable"].forEach(id => {
+    $(id).addEventListener("input", (e) => {
+      clearTimeout(peopleTimer);
+      peopleTimer = setTimeout(() => searchPeople(e.target.value), 300);
+    });
+  });
+
+  // ---------- Subida de archivos a SharePoint Drive ----------
+  async function uploadEvidenceFile(code, file) {
+    const safeName = file.name.replace(/[#%*:<>?/\\|]/g, "_");
+    const targetPath = `${EVIDENCE_ROOT_FOLDER}/${code}/${safeName}`;
 
     if (file.size <= SIMPLE_UPLOAD_MAX) {
-      await graph(`${base}:/content`, { method: "PUT", body: file });
+      const uploaded = await graph(
+        `/sites/${encodeURIComponent(state.siteId)}/drive/root:/${encodePath(targetPath)}:/content`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": file.type || "application/octet-stream" },
+          body: file
+        }
+      );
+      return {
+        name: uploaded.name || safeName,
+        url: uploaded.webUrl,
+        previewUrl: uploaded["@microsoft.graph.downloadUrl"] || uploaded.webUrl,
+        isImage: isImageName(safeName)
+      };
+    }
+
+    // Subida por fragmentos para archivos > 4 MB
+    const session = await graph(
+      `/sites/${encodeURIComponent(state.siteId)}/drive/root:/${encodePath(targetPath)}:/createUploadSession`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          item: { "@microsoft.graph.conflictBehavior": "replace", name: safeName }
+        })
+      }
+    );
+
+    let offset = 0;
+    let uploadedItem = null;
+    while (offset < file.size) {
+      const end = Math.min(offset + CHUNK_SIZE, file.size);
+      const chunk = file.slice(offset, end);
+      const res = await fetch(session.uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Length": String(chunk.size),
+          "Content-Range": `bytes ${offset}-${end - 1}/${file.size}`
+        },
+        body: chunk
+      });
+      if (!res.ok) {
+        throw new Error(`Error al subir fragmento de ${safeName} (${res.status})`);
+      }
+      if (res.status === 200 || res.status === 201) {
+        uploadedItem = await res.json();
+      }
+      offset = end;
+    }
+
+    return {
+      name: uploadedItem?.name || safeName,
+      url: uploadedItem?.webUrl || "",
+      previewUrl: uploadedItem?.["@microsoft.graph.downloadUrl"] || uploadedItem?.webUrl || "",
+      isImage: isImageName(safeName)
+    };
+  }
+
+  // ---------- Envío del formulario ----------
+  $("nc-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const submitBtn = $("submit-button");
+    const msgEl = $("form-message");
+
+    if (!state.account) {
+      toast("Inicia sesión con Microsoft 365 antes de registrar.");
       return;
     }
 
-    // Archivos grandes: sesión de carga por fragmentos
-    const session = await graph(`${base}:/createUploadSession`, {
-      method: "POST",
-      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } })
-    });
-    for (let start = 0; start < file.size; start += CHUNK_SIZE) {
-      const end = Math.min(start + CHUNK_SIZE, file.size) - 1;
-      const response = await fetch(session.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Range": `bytes ${start}-${end}/${file.size}` },
-        body: file.slice(start, end + 1)
-      });
-      if (!response.ok && response.status !== 202) {
-        throw new Error(`Subida fallida (${response.status})`);
-      }
-    }
-  }
+    const code = $("codigonc").value.trim() || nextCode();
+    const title = $("title").value.trim();
+    const description = $("description").value.trim();
+    const area = $("area").value.trim();
+    const person = $("persona").value.trim();
+    const responsible = $("responsable").value.trim();
 
-  // Sube todas las evidencias a Evidencias NC/<código>/ y devuelve el enlace a la carpeta
-  async function uploadEvidenceFolder(code, files) {
-    const root = config.graph.evidenceFolder;
-    const folder = `${root}/${code}`;
-    const errors = [];
-
-    await ensureFolder(null, root);
-    await ensureFolder(root, code);
-
-    for (const file of files) {
-      try {
-        await uploadFile(folder, file);
-      } catch (error) {
-        console.error(error);
-        errors.push(`${file.name}: ${error.message}`);
-      }
+    if (!title || !description || !area || !person || !responsible) {
+      toast("Completa todos los campos obligatorios (*).");
+      return;
     }
 
-    const info = await graph(
-      `/sites/${encodeURIComponent(state.siteId)}/drive/root:/${encodePath(folder)}?$select=webUrl`
-    );
-    return { url: info?.webUrl || "", errors };
-  }
-
-  // ---------- Registro ----------
-  $("nc-form").addEventListener("submit", async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const button = $("submit-button");
-    const message = $("form-message");
-    if (!form.reportValidity()) return;
-
-    button.disabled = true;
-    button.textContent = "Guardando...";
-    message.textContent = "";
+    submitBtn.disabled = true;
+    msgEl.textContent = "Guardando registro en SharePoint...";
 
     try {
-      if (!state.account) throw new Error("Primero inicia sesión con tu cuenta Microsoft.");
-      if (!state.siteId || !state.listId || !Object.keys(state.columns).length) {
-        await resolveSharePoint();
+      // 1. Subir evidencias si existen
+      const uploadedEvidences = [];
+      for (let i = 0; i < state.evidence.length; i++) {
+        const f = state.evidence[i];
+        msgEl.textContent = `Subiendo evidencia ${i + 1} de ${state.evidence.length}: ${f.name}...`;
+        const uploaded = await uploadEvidenceFile(code, f);
+        uploadedEvidences.push(uploaded);
       }
 
-      const code = nextCode();
-      const values = {
-        titulo: $("title").value.trim(),
-        codigonc: code,
-        area: $("area").value.trim(),
-        descripcion: $("description").value.trim(),
-        responsable: $("responsable").value.trim(),
-        persona: $("persona").value.trim()
+      // 2. Preparar campos para la lista de SharePoint
+      const fields = {
+        [state.columns.codigonc]: code,
+        [state.columns.titulo]: title,
+        [state.columns.descripcion]: description,
+        [state.columns.area]: area,
+        [state.columns.persona]: person,
+        [state.columns.responsable]: responsible
       };
 
-      const fields = {};
-      for (const [key, value] of Object.entries(values)) {
-        const internalName = state.columns[key];
-        if (!internalName) throw new Error(`No está configurada la columna ${key}.`);
-        fields[internalName] = value;
+      if (state.columns.evidencia && uploadedEvidences.length) {
+        if (state.columnTypes.evidencia === "hyperlink") {
+          fields[state.columns.evidencia] = {
+            Url: uploadedEvidences[0].url,
+            Description: uploadedEvidences.length > 1
+              ? `${uploadedEvidences[0].name} (+${uploadedEvidences.length - 1} más)`
+              : uploadedEvidences[0].name
+          };
+        } else {
+          // Columna de texto múltiple: guarda enlaces limpios visibles también desde SharePoint
+          fields[state.columns.evidencia] = uploadedEvidences
+            .map(ev => ev.url)
+            .join("\n");
+        }
       }
 
-      const created = await graph(
+      msgEl.textContent = "Registrando datos en la lista...";
+      await graph(
         `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ fields })
         }
       );
 
-      // Evidencias
-      const failedFiles = [];
-      if (state.evidence.length) {
-        try {
-          const { url, errors } = await uploadEvidenceFolder(code, state.evidence);
-          failedFiles.push(...errors);
-          if (url && state.columns.evidencia) {
-            await graph(
-              `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items/${created.id}/fields`,
-              {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ [state.columns.evidencia]: url })
-              }
-            );
-          }
-        } catch (error) {
-          console.error(error);
-          failedFiles.push(`Evidencias: ${error.message}`);
-        }
-      }
-
-      state.records.unshift({
-        id: code,
-        title: values.titulo,
-        area: values.area,
-        description: values.descripcion,
-        responsible: values.responsable,
-        person: values.persona,
-        date: created?.createdDateTime || new Date().toISOString()
-      });
-
-      form.reset();
+      // 3. Limpiar formulario y recargar registros con sus evidencias
+      $("nc-form").reset();
       state.evidence = [];
       renderEvidence();
-      $("date").value = todayISO();
       $("description-count").textContent = "0";
-      $("persona").value = state.currentUser || "";
-      updateNextCode();
-      render();
-      showView("dashboard");
+      if ($("persona")) $("persona").value = state.currentUser;
+      msgEl.textContent = "";
 
-      if (failedFiles.length) {
-        message.textContent = `No conformidad ${code} registrada, pero hubo errores con las evidencias: ${failedFiles.join(" | ")}`;
-        toast("Registro guardado con errores en evidencias. Revisa la consola.");
-      } else if (!state.columns.evidencia) {
-        toast(`No conformidad ${code} registrada. Agrega la columna "Evidencias" para guardar el enlace.`);
-      } else {
-        toast(`No conformidad ${code} registrada correctamente en SharePoint.`);
-      }
+      await loadRecords();
+      toast(`No conformidad ${code} registrada correctamente.`);
+      showView("records");
     } catch (error) {
       console.error(error);
-      message.textContent = error.message;
-      toast("No se pudo guardar: " + error.message);
+      msgEl.textContent = "Error: " + error.message;
+      toast("No se pudo registrar: " + error.message);
     } finally {
-      button.disabled = false;
-      button.innerHTML = 'Registrar no conformidad <span>→</span>';
+      submitBtn.disabled = false;
     }
   });
 
-  $("description").addEventListener("input", event => {
-    $("description-count").textContent = event.target.value.length;
-  });
-
+  // ---------- Arranque ----------
   (async () => {
     try {
       await initMicrosoft();
       await loadRecords();
-      updateNextCode();
     } catch (error) {
       console.error(error);
       $("connection-label").textContent = "Error de conexión";
