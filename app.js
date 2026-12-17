@@ -346,7 +346,7 @@
       codigonc: ["codigonc"],
       area: ["area"],
       descripcion: ["descripcion"],
-      responsable: ["responsable1", "responsable"],
+      responsable: ["responsable10", "responsable"],
       persona: ["personapp", "persona"]
     };
 
