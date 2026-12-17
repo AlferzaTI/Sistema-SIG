@@ -739,33 +739,34 @@
   // =========================================================
 
   async function getSharePointToken() {
-    if (!state.account) {
-      throw new Error("Inicia sesión con tu cuenta Microsoft.");
-    }
-
-    const siteOrigin = new URL(config.graph.siteUrl).origin;
-
-    const request = {
-      scopes: [`${siteOrigin}/AllSites.ReadWrite`],
-      account: state.account
-    };
-
-    try {
-      const result = await msalApp.acquireTokenSilent(request);
-      return result.accessToken;
-    } catch (error) {
-      if (
-        error?.name === "InteractionRequiredAuthError" ||
-        error?.errorCode === "interaction_required" ||
-        error?.errorCode === "consent_required"
-      ) {
-        const result = await msalApp.acquireTokenPopup(request);
-        return result.accessToken;
-      }
-
-      throw error;
-    }
+  if (!state.account) {
+    throw new Error("Inicia sesión con tu cuenta Microsoft.");
   }
+
+  const siteOrigin = new URL(config.graph.siteUrl).origin;
+
+  const request = {
+    scopes: [`${siteOrigin}/AllSites.Write`],
+    account: state.account
+  };
+
+  try {
+    const result = await msalApp.acquireTokenSilent(request);
+    return result.accessToken;
+
+  } catch (error) {
+    if (
+      error?.name === "InteractionRequiredAuthError" ||
+      error?.errorCode === "interaction_required" ||
+      error?.errorCode === "consent_required"
+    ) {
+      const result = await msalApp.acquireTokenPopup(request);
+      return result.accessToken;
+    }
+
+    throw error;
+  }
+}
 
   async function ensureSharePointUser(user) {
     if (!user || !user.email) {
