@@ -154,7 +154,22 @@
     .nc-pager button { padding: 8px 14px; border-radius: 8px; border: 1px solid rgba(127,127,127,.35); background: transparent; color: inherit; cursor: pointer; }
     .nc-pager button:disabled { opacity: .4; cursor: not-allowed; }
     .nc-pager select { padding: 6px 8px; border-radius: 8px; }
-    .nc-export { margin-left: 8px; padding: 8px 14px; border-radius: 8px; border: 0; background: #1d6f42; color: #fff; cursor: pointer; font-weight: 600; }
+    .records-title { display: flex; align-items: center; gap: 14px; }
+
+    .nc-export {
+      margin-left: auto;
+      padding: 12px 22px;
+      font-size: .95rem;
+      border-radius: 10px;
+      border: 0;
+      background: #1d6f42;
+      color: #fff;
+      cursor: pointer;
+      font-weight: 700;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(29,111,66,.25);
+    }
+    .nc-export:hover { background: #185a36; }
     .nc-export:disabled { opacity: .5; cursor: wait; }
   `;
 
@@ -960,14 +975,16 @@
     });
   }
 
-    function buildExportButton() {
+      function buildExportButton() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.id = "export-excel";
     btn.className = "nc-export";
     btn.textContent = "⬇ Descargar Excel";
 
-    $("result-count").insertAdjacentElement("afterend", btn);
+    const header = document.querySelector("#view-records .records-title");
+    if (header) header.appendChild(btn);
+
     btn.addEventListener("click", exportExcel);
   }
 
