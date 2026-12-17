@@ -15,30 +15,23 @@
   <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
 
   <style>
-    /* Utilidad para ocultar opciones restringidas por rol */
-    .role-hidden {
-      display: none !important;
-    }
+    .role-hidden { display: none !important; }
 
-    /* Estilos complementarios para columnas completas y visor de evidencias */
-    .table-wrap {
-      overflow-x: auto;
-      width: 100%;
-    }
-    .table-wrap table {
-      min-width: 1050px;
-    }
+    .table-wrap { overflow-x: auto; width: 100%; }
+    .table-wrap table { min-width: 1050px; }
+
     .desc-cell {
       max-width: 280px;
       white-space: normal;
       line-height: 1.4;
       color: #475569;
-      font-size: 0.875rem;
+      font-size: .875rem;
       display: -webkit-box;
       -webkit-line-clamp: 3;
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
+
     .evidence-thumbs {
       display: flex;
       flex-wrap: wrap;
@@ -46,6 +39,7 @@
       gap: 6px;
       min-width: 150px;
     }
+
     .ev-thumb-btn {
       position: relative;
       width: 44px;
@@ -56,19 +50,22 @@
       background: #f8fafc;
       padding: 0;
       cursor: pointer;
-      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+      transition: .15s ease;
     }
+
     .ev-thumb-btn:hover {
       transform: translateY(-2px);
       border-color: #102a56;
-      box-shadow: 0 4px 10px rgba(16, 42, 86, 0.18);
+      box-shadow: 0 4px 10px rgba(16,42,86,.18);
     }
+
     .ev-thumb-btn img {
       width: 100%;
       height: 100%;
       object-fit: cover;
       display: block;
     }
+
     .ev-file-chip {
       display: inline-flex;
       align-items: center;
@@ -78,7 +75,7 @@
       background: #eff6ff;
       color: #1e40af;
       border: 1px solid #bfdbfe;
-      font-size: 0.78rem;
+      font-size: .78rem;
       font-weight: 600;
       text-decoration: none;
       max-width: 140px;
@@ -86,19 +83,12 @@
       overflow: hidden;
       text-overflow: ellipsis;
       cursor: pointer;
-      transition: background 0.15s ease;
     }
-    .ev-file-chip:hover {
-      background: #dbeafe;
-    }
-    .ev-empty {
-      color: #94a3b8;
-      font-size: 0.82rem;
-    }
-    .file-drop.dragover {
-      border-color: #102a56;
-      background: #eff6ff;
-    }
+
+    .ev-file-chip:hover { background: #dbeafe; }
+    .ev-empty { color: #94a3b8; font-size: .82rem; }
+    .file-drop.dragover { border-color: #102a56; background: #eff6ff; }
+
     .evidence-item-row {
       display: flex;
       align-items: center;
@@ -110,12 +100,14 @@
       background: #f8fafc;
       margin-top: 8px;
     }
+
     .evidence-item-preview {
       display: flex;
       align-items: center;
       gap: 10px;
       min-width: 0;
     }
+
     .evidence-item-preview img {
       width: 38px;
       height: 38px;
@@ -124,33 +116,100 @@
       border: 1px solid #cbd5e1;
       flex-shrink: 0;
     }
+
     .evidence-item-name {
-      font-size: 0.88rem;
+      font-size: .88rem;
       font-weight: 600;
       color: #1e293b;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
+
     .evidence-remove-btn {
       background: #fee2e2;
       color: #b91c1c;
       border: none;
       border-radius: 6px;
       padding: 4px 9px;
-      font-size: 0.8rem;
+      font-size: .8rem;
       font-weight: 700;
       cursor: pointer;
     }
-    .evidence-remove-btn:hover {
-      background: #fecaca;
+
+    .evidence-remove-btn:hover { background: #fecaca; }
+
+    /* Selectores independientes de usuarios Microsoft 365 */
+    .people-picker {
+      position: relative;
+      width: 100%;
     }
 
-    /* Lightbox Modal */
+    .people-picker input {
+      width: 100%;
+    }
+
+    .people-results {
+      position: absolute;
+      z-index: 1000;
+      top: calc(100% + 5px);
+      left: 0;
+      right: 0;
+      max-height: 260px;
+      overflow-y: auto;
+      background: #fff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      box-shadow: 0 12px 28px rgba(15,23,42,.16);
+      padding: 5px;
+    }
+
+    .people-results[hidden] {
+      display: none !important;
+    }
+
+    .people-option {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      width: 100%;
+      gap: 3px;
+      padding: 10px 12px;
+      border: 0;
+      border-radius: 7px;
+      background: #fff;
+      text-align: left;
+      cursor: pointer;
+      color: #1e293b;
+    }
+
+    .people-option:hover,
+    .people-option:focus {
+      background: #eff6ff;
+      outline: none;
+    }
+
+    .people-option strong {
+      font-size: .9rem;
+      font-weight: 700;
+    }
+
+    .people-option small {
+      font-size: .78rem;
+      color: #64748b;
+    }
+
+    .people-empty {
+      padding: 12px;
+      color: #64748b;
+      font-size: .84rem;
+    }
+
+    /* Visor de evidencias */
     .lightbox-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.85);
+      background: rgba(15,23,42,.85);
       backdrop-filter: blur(4px);
       display: flex;
       align-items: center;
@@ -159,14 +218,16 @@
       padding: 20px;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.2s ease;
+      transition: opacity .2s ease;
     }
+
     .lightbox-backdrop.open {
       opacity: 1;
       pointer-events: auto;
     }
+
     .lightbox-card {
-      background: #ffffff;
+      background: #fff;
       border-radius: 14px;
       max-width: 920px;
       width: 100%;
@@ -174,8 +235,9 @@
       display: flex;
       flex-direction: column;
       overflow: hidden;
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 25px 50px -12px rgba(0,0,0,.45);
     }
+
     .lightbox-header {
       display: flex;
       align-items: center;
@@ -184,37 +246,41 @@
       border-bottom: 1px solid #e2e8f0;
       background: #f8fafc;
     }
+
     .lightbox-title-wrap strong {
       display: block;
-      font-size: 0.95rem;
+      font-size: .95rem;
       color: #0f172a;
     }
+
     .lightbox-title-wrap small {
       color: #64748b;
-      font-size: 0.8rem;
+      font-size: .8rem;
     }
+
     .lightbox-actions {
       display: flex;
       align-items: center;
       gap: 8px;
     }
+
     .lightbox-btn {
-      background: #ffffff;
+      background: #fff;
       border: 1px solid #cbd5e1;
       color: #1e293b;
       border-radius: 8px;
       padding: 6px 12px;
-      font-size: 0.82rem;
+      font-size: .82rem;
       font-weight: 600;
       cursor: pointer;
       text-decoration: none;
     }
-    .lightbox-btn:hover {
-      background: #f1f5f9;
-    }
+
+    .lightbox-btn:hover { background: #f1f5f9; }
+
     .lightbox-close {
       background: #102a56;
-      color: #ffffff;
+      color: #fff;
       border: none;
       width: 32px;
       height: 32px;
@@ -222,6 +288,7 @@
       font-size: 1rem;
       cursor: pointer;
     }
+
     .lightbox-body {
       position: relative;
       background: #0f172a;
@@ -233,18 +300,20 @@
       overflow: auto;
       padding: 16px;
     }
+
     .lightbox-body img {
       max-width: 100%;
       max-height: 68vh;
       border-radius: 8px;
       object-fit: contain;
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+      box-shadow: 0 10px 25px rgba(0,0,0,.4);
     }
+
     .lightbox-nav {
       position: absolute;
       top: 50%;
       transform: translateY(-50%);
-      background: rgba(255, 255, 255, 0.92);
+      background: rgba(255,255,255,.92);
       color: #0f172a;
       border: none;
       width: 40px;
@@ -253,20 +322,25 @@
       font-size: 1.2rem;
       font-weight: 700;
       cursor: pointer;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+      box-shadow: 0 4px 12px rgba(0,0,0,.3);
     }
-    .lightbox-nav:hover {
-      background: #ffffff;
-    }
+
+    .lightbox-nav:hover { background: #fff; }
     .lightbox-prev { left: 16px; }
     .lightbox-next { right: 16px; }
+
+    @media (max-width: 600px) {
+      .people-results { max-height: 210px; }
+      .lightbox-backdrop { padding: 8px; }
+      .lightbox-header { padding: 10px; }
+      .lightbox-body { min-height: 260px; }
+    }
   </style>
 </head>
 
 <body>
 <div class="app-shell">
 
-  <!-- SIDEBAR -->
   <aside class="sidebar" id="sidebar">
     <a class="brand" href="#" aria-label="Inicio">
       <span class="brand-mark">NC</span>
@@ -277,26 +351,17 @@
     </a>
 
     <div class="sidebar-divider"></div>
-
     <div class="workspace-label">MENÚ PRINCIPAL</div>
 
     <nav class="nav">
       <button class="nav-link role-hidden" data-view="dashboard" data-admin-only="true">
-        <span class="nav-icon">▦</span>
-        <span>Panel general</span>
-        <span class="nav-arrow">›</span>
+        <span class="nav-icon">▦</span><span>Panel general</span><span class="nav-arrow">›</span>
       </button>
-
       <button class="nav-link role-hidden" data-view="records" data-admin-only="true">
-        <span class="nav-icon">▤</span>
-        <span>Registros</span>
-        <span class="nav-arrow">›</span>
+        <span class="nav-icon">▤</span><span>Registros</span><span class="nav-arrow">›</span>
       </button>
-
       <button class="nav-link active" data-view="new">
-        <span class="nav-icon">＋</span>
-        <span>Nueva no conformidad</span>
-        <span class="nav-arrow">›</span>
+        <span class="nav-icon">＋</span><span>Nueva no conformidad</span><span class="nav-arrow">›</span>
       </button>
     </nav>
 
@@ -328,10 +393,7 @@
     </div>
   </aside>
 
-  <!-- CONTENIDO PRINCIPAL -->
   <main class="main">
-
-    <!-- BARRA SUPERIOR -->
     <header class="topbar">
       <button class="mobile-menu" id="mobile-menu" aria-label="Abrir menú">☰</button>
 
@@ -343,97 +405,56 @@
       </div>
 
       <div class="top-actions">
-        <span class="live-indicator">
-          <i></i>
-          SISTEMA ACTIVO
-        </span>
-
+        <span class="live-indicator"><i></i>SISTEMA ACTIVO</span>
         <button class="icon-button" id="refresh-button" title="Actualizar información" aria-label="Actualizar">↻</button>
-
-        <button class="primary-button" id="top-new">
-          <span>＋</span> Nueva no conformidad
-        </button>
+        <button class="primary-button" id="top-new"><span>＋</span> Nueva no conformidad</button>
       </div>
     </header>
 
-    <!-- ================================================= -->
     <!-- PANEL GENERAL -->
-    <!-- ================================================= -->
     <section class="view" id="view-dashboard">
-
       <div class="page-heading">
         <div>
           <div class="eyebrow"><span class="eyebrow-dot"></span> CENTRO DE CONTROL</div>
           <h1>Panel general</h1>
           <p>Visión consolidada del estado de las no conformidades de la organización.</p>
         </div>
-
         <div class="heading-date">
-          <span class="date-icon">▦</span>
-          <span id="today-label"></span>
+          <span class="date-icon">▦</span><span id="today-label"></span>
         </div>
       </div>
 
-      <!-- INDICADORES -->
       <div class="stats-grid">
-
         <article class="stat-card stat-primary">
-          <div class="stat-top">
-            <span>Total de registros</span>
-            <span class="stat-icon navy">▤</span>
-          </div>
+          <div class="stat-top"><span>Total de registros</span><span class="stat-icon navy">▤</span></div>
           <div class="stat-value" id="stat-total">0</div>
-          <div class="stat-bottom">
-            <span class="stat-indicator neutral">●</span>
-            <span>Registros en el sistema</span>
-          </div>
+          <div class="stat-bottom"><span class="stat-indicator neutral">●</span><span>Registros en el sistema</span></div>
           <div class="stat-decoration"></div>
         </article>
 
         <article class="stat-card">
-          <div class="stat-top">
-            <span>Este mes</span>
-            <span class="stat-icon blue">◷</span>
-          </div>
+          <div class="stat-top"><span>Este mes</span><span class="stat-icon blue">◷</span></div>
           <div class="stat-value" id="stat-month">0</div>
-          <div class="stat-bottom">
-            <span class="stat-indicator blue-indicator">↗</span>
-            <span>No conformidades registradas</span>
-          </div>
+          <div class="stat-bottom"><span class="stat-indicator blue-indicator">↗</span><span>No conformidades registradas</span></div>
           <div class="stat-decoration blue-decoration"></div>
         </article>
 
         <article class="stat-card">
-          <div class="stat-top">
-            <span>Áreas involucradas</span>
-            <span class="stat-icon violet">▦</span>
-          </div>
+          <div class="stat-top"><span>Áreas involucradas</span><span class="stat-icon violet">▦</span></div>
           <div class="stat-value" id="stat-areas">0</div>
-          <div class="stat-bottom">
-            <span class="stat-indicator violet-indicator">◆</span>
-            <span>Áreas con actividad</span>
-          </div>
+          <div class="stat-bottom"><span class="stat-indicator violet-indicator">◆</span><span>Áreas con actividad</span></div>
           <div class="stat-decoration violet-decoration"></div>
         </article>
 
         <article class="stat-card">
-          <div class="stat-top">
-            <span>Últimos 7 días</span>
-            <span class="stat-icon green">↗</span>
-          </div>
+          <div class="stat-top"><span>Últimos 7 días</span><span class="stat-icon green">↗</span></div>
           <div class="stat-value" id="stat-week">0</div>
-          <div class="stat-bottom">
-            <span class="stat-indicator green-indicator">●</span>
-            <span>Nuevos registros</span>
-          </div>
+          <div class="stat-bottom"><span class="stat-indicator green-indicator">●</span><span>Nuevos registros</span></div>
           <div class="stat-decoration green-decoration"></div>
         </article>
-
       </div>
 
-      <!-- DISTRIBUCIÓN Y ACTIVIDAD -->
       <div class="content-grid">
-
         <section class="panel area-panel">
           <div class="panel-heading">
             <div>
@@ -443,7 +464,6 @@
             </div>
             <span class="panel-tag">ÁREAS</span>
           </div>
-
           <div id="area-breakdown" class="area-breakdown">
             <div class="empty-state compact">Aún no hay registros.</div>
           </div>
@@ -458,15 +478,12 @@
             </div>
             <button class="text-button" data-go="records" data-admin-only="true">Ver todos <span>→</span></button>
           </div>
-
           <div id="recent-list" class="recent-list">
             <div class="empty-state compact">Aún no hay actividad.</div>
           </div>
         </section>
-
       </div>
 
-      <!-- TABLA RECIENTE CON TODAS LAS COLUMNAS -->
       <section class="panel table-panel">
         <div class="panel-heading">
           <div>
@@ -474,7 +491,6 @@
             <h2>Últimas no conformidades</h2>
             <p>Consulta rápida de los registros más recientes con sus evidencias.</p>
           </div>
-
           <button class="text-button" data-go="records" data-admin-only="true">Ver todos los registros <span>→</span></button>
         </div>
 
@@ -482,69 +498,41 @@
           <table>
             <thead>
               <tr>
-                <th>CÓDIGO</th>
-                <th>FECHA</th>
-                <th>TÍTULO</th>
-                <th>DESCRIPCIÓN</th>
-                <th>ÁREA</th>
-                <th>PERSONA</th>
-                <th>RESPONSABLE</th>
-                <th>EVIDENCIAS</th>
+                <th>CÓDIGO</th><th>FECHA</th><th>TÍTULO</th><th>DESCRIPCIÓN</th>
+                <th>ÁREA</th><th>PERSONA</th><th>RESPONSABLE</th><th>EVIDENCIAS</th>
               </tr>
             </thead>
             <tbody id="dashboard-table"></tbody>
           </table>
         </div>
       </section>
-
     </section>
 
-    <!-- ================================================= -->
     <!-- REGISTROS -->
-    <!-- ================================================= -->
     <section class="view" id="view-records">
-
       <div class="page-heading">
         <div>
           <div class="eyebrow"><span class="eyebrow-dot"></span> GESTIÓN DOCUMENTAL</div>
           <h1>Registros</h1>
           <p>Administra, busca y consulta las no conformidades de todas las áreas.</p>
         </div>
-
-        <button class="primary-button" data-go="new">
-          <span>＋</span> Registrar no conformidad
-        </button>
+        <button class="primary-button" data-go="new"><span>＋</span> Registrar no conformidad</button>
       </div>
 
       <section class="panel records-panel">
-
         <div class="records-title">
           <div class="records-title-icon">▤</div>
-          <div>
-            <h2>Base de registros</h2>
-            <p>Consulta y filtra la información almacenada.</p>
-          </div>
+          <div><h2>Base de registros</h2><p>Consulta y filtra la información almacenada.</p></div>
         </div>
 
         <div class="filters">
-
           <div class="search-box">
             <span>⌕</span>
             <input id="search-input" type="search" placeholder="Buscar por título, descripción, persona, responsable o código...">
           </div>
-
-          <select id="area-filter">
-            <option value="">Todas las áreas</option>
-          </select>
-
-          <select id="year-filter">
-            <option value="">Todos los años</option>
-          </select>
-
-          <button class="outline-button" id="clear-filters">
-            <span>↺</span> Limpiar filtros
-          </button>
-
+          <select id="area-filter"><option value="">Todas las áreas</option></select>
+          <select id="year-filter"><option value="">Todos los años</option></select>
+          <button class="outline-button" id="clear-filters"><span>↺</span> Limpiar filtros</button>
         </div>
 
         <div class="table-meta">
@@ -556,14 +544,8 @@
           <table>
             <thead>
               <tr>
-                <th>CÓDIGO</th>
-                <th>FECHA</th>
-                <th>TÍTULO</th>
-                <th>DESCRIPCIÓN</th>
-                <th>ÁREA</th>
-                <th>PERSONA</th>
-                <th>RESPONSABLE</th>
-                <th>EVIDENCIAS</th>
+                <th>CÓDIGO</th><th>FECHA</th><th>TÍTULO</th><th>DESCRIPCIÓN</th>
+                <th>ÁREA</th><th>PERSONA</th><th>RESPONSABLE</th><th>EVIDENCIAS</th>
               </tr>
             </thead>
             <tbody id="records-table"></tbody>
@@ -575,67 +557,62 @@
           <strong>No se encontraron registros</strong>
           <p>Intenta modificar los filtros de búsqueda.</p>
         </div>
-
       </section>
     </section>
 
-    <!-- ================================================= -->
     <!-- NUEVA NO CONFORMIDAD -->
-    <!-- ================================================= -->
     <section class="view active" id="view-new">
-
       <div class="page-heading">
         <div>
           <div class="eyebrow"><span class="eyebrow-dot"></span> NUEVO REGISTRO</div>
           <h1>Nueva no conformidad</h1>
           <p>Completa los datos para registrar una nueva incidencia en el sistema.</p>
         </div>
-
         <span class="required-note"><b>*</b> Campos obligatorios</span>
       </div>
 
       <form id="nc-form" class="form-layout">
-
-        <!-- SECCIÓN 01 -->
         <section class="panel form-panel">
-
           <div class="form-section-title">
             <span class="section-number">01</span>
-            <div>
-              <h2>Información del registro</h2>
-              <p>Datos de identificación y asignación de la no conformidad.</p>
-            </div>
+            <div><h2>Información del registro</h2><p>Datos de identificación y asignación de la no conformidad.</p></div>
             <span class="section-status">IDENTIFICACIÓN</span>
           </div>
 
           <div class="form-grid">
-
             <label class="field">
               <span>Persona involucrada <b>*</b></span>
-              <input id="persona" name="persona" maxlength="160" placeholder="Escribe y elige de la lista" list="people-options" autocomplete="off" required>
-              <small>Busca a la persona en Microsoft 365.</small>
+              <div class="people-picker">
+                <input id="persona" name="persona" maxlength="160"
+                  placeholder="Buscar por nombre o correo..."
+                  autocomplete="off" aria-autocomplete="list"
+                  aria-controls="persona-results" required>
+                <div id="persona-results" class="people-results" role="listbox" hidden></div>
+              </div>
+              <small>Busca y selecciona una persona del directorio de Microsoft 365.</small>
             </label>
 
             <label class="field">
               <span>Responsable asignado <b>*</b></span>
-              <input id="responsable" name="responsable" maxlength="160" placeholder="Escribe y elige de la lista" list="people-options" autocomplete="off" required>
-              <small>Busca al responsable en Microsoft 365.</small>
+              <div class="people-picker">
+                <input id="responsable" name="responsable" maxlength="160"
+                  placeholder="Buscar por nombre o correo..."
+                  autocomplete="off" aria-autocomplete="list"
+                  aria-controls="responsable-results" required>
+                <div id="responsable-results" class="people-results" role="listbox" hidden></div>
+              </div>
+              <small>Busca y selecciona al responsable de la no conformidad.</small>
             </label>
 
             <label class="field">
               <span>Área involucrada <b>*</b></span>
               <select id="area" name="area" required>
                 <option value="">Selecciona un área</option>
-                <option>Administración</option>
-                <option>Comercial</option>
-                <option>Contabilidad</option>
-                <option>Operaciones</option>
-                <option>Recursos Humanos</option>
-                <option>Seguridad y Salud</option>
-                <option>Tecnología de Información</option>
-                <option>Logística</option>
-                <option>Proyectos</option>
-                <option>Otra</option>
+                <option>Administración</option><option>Comercial</option>
+                <option>Contabilidad</option><option>Operaciones</option>
+                <option>Recursos Humanos</option><option>Seguridad y Salud</option>
+                <option>Tecnología de Información</option><option>Logística</option>
+                <option>Proyectos</option><option>Otra</option>
               </select>
             </label>
 
@@ -650,50 +627,37 @@
               <input id="date" name="date" type="date" readonly>
               <small>Fecha asignada automáticamente.</small>
             </label>
-
           </div>
-
-          <datalist id="people-options"></datalist>
         </section>
 
-        <!-- SECCIÓN 02 -->
         <section class="panel form-panel">
-
           <div class="form-section-title">
             <span class="section-number">02</span>
-            <div>
-              <h2>Detalle de la no conformidad</h2>
-              <p>Describe el hecho identificado y proporciona el contexto necesario.</p>
-            </div>
+            <div><h2>Detalle de la no conformidad</h2><p>Describe el hecho identificado y proporciona el contexto necesario.</p></div>
             <span class="section-status">DESCRIPCIÓN</span>
           </div>
 
           <label class="field full">
             <span>Título de la no conformidad <b>*</b></span>
-            <input id="title" name="title" maxlength="160" placeholder="Ej. Incumplimiento en el procedimiento de..." required>
+            <input id="title" name="title" maxlength="160"
+              placeholder="Ej. Incumplimiento en el procedimiento de..." required>
           </label>
 
           <label class="field full">
             <span>Descripción detallada <b>*</b></span>
-            <textarea id="description" name="description" rows="6" maxlength="5000" placeholder="Describe qué ocurrió, dónde se identificó, cuál es la situación observada y cualquier información relevante..." required></textarea>
-
+            <textarea id="description" name="description" rows="6" maxlength="5000"
+              placeholder="Describe qué ocurrió, dónde se identificó, cuál es la situación observada y cualquier información relevante..." required></textarea>
             <div class="textarea-footer">
               <small>Proporciona una descripción clara y objetiva.</small>
               <small class="char-count"><span id="description-count">0</span> / 5000 caracteres</small>
             </div>
           </label>
-
         </section>
 
-        <!-- SECCIÓN 03 -->
         <section class="panel form-panel">
-
           <div class="form-section-title">
             <span class="section-number">03</span>
-            <div>
-              <h2>Evidencias y documentación</h2>
-              <p>Adjunta archivos que respalden la no conformidad identificada.</p>
-            </div>
+            <div><h2>Evidencias y documentación</h2><p>Adjunta archivos que respalden la no conformidad identificada.</p></div>
             <span class="section-status">OPCIONAL</span>
           </div>
 
@@ -709,41 +673,29 @@
             <span>Archivos seleccionados</span>
             <small id="evidence-count">0 / 10 archivos</small>
           </div>
-
           <ul id="evidence-list" class="evidence-list"></ul>
-
         </section>
 
-        <!-- ACCIONES -->
         <div class="form-footer">
-          <div class="form-footer-note">
-            <span class="footer-check">✓</span>
-            Verifica los datos antes de guardar en SharePoint.
-          </div>
-
+          <div class="form-footer-note"><span class="footer-check">✓</span> Verifica los datos antes de guardar en SharePoint.</div>
           <div>
             <button type="button" class="outline-button" id="cancel-form">Cancelar</button>
-            <button type="submit" class="primary-button" id="submit-button">
-              Registrar no conformidad <span>→</span>
-            </button>
+            <button type="submit" class="primary-button" id="submit-button">Registrar no conformidad <span>→</span></button>
           </div>
         </div>
 
         <p id="form-message" class="form-message" role="status"></p>
-
       </form>
     </section>
 
-    <!-- FOOTER -->
     <footer class="footer">
       <span>© 2026 <strong>ALFERZA</strong> · Control de No Conformidades</span>
       <span>Gestión de calidad <i></i> Microsoft 365</span>
     </footer>
-
   </main>
 </div>
 
-<!-- VISOR LIGHTBOX DE EVIDENCIAS -->
+<!-- VISOR DE EVIDENCIAS -->
 <div class="lightbox-backdrop" id="evidence-lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
   <div class="lightbox-card">
     <div class="lightbox-header">
@@ -764,11 +716,9 @@
   </div>
 </div>
 
-<!-- NOTIFICACIONES -->
 <div class="toast" id="toast" role="status"></div>
 
 <script src="config.js"></script>
 <script src="app.js"></script>
-
 </body>
 </html>
