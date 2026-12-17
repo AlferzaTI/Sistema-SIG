@@ -795,44 +795,104 @@
   });
 
   // ---------- Subida de archivos a SharePoint Drive ----------
+  
+  // ---------- Creación y recuperación de carpetas en SharePoint ----------
+
+  async function findOrCreateFolder(parentId, folderName) {
+    const childrenPath = parentId
+      ? `/sites/${encodeURIComponent(state.siteId)}/drive/items/${encodeURIComponent(parentId)}/children`
+      : `/sites/${encodeURIComponent(state.siteId)}/drive/root/children`;
+
+    const children = await getAllPages(
+      `${childrenPath}?$select=id,name,folder&$top=500`
+    );
+
+    const existing = children.find(item =>
+      item.folder &&
+      item.name.toLowerCase() === folderName.toLowerCase()
+    );
+
+    if (existing) {
+      return existing.id;
+    }
+
+    const created = await graph(childrenPath, {
+      method: "POST",
+      body: JSON.stringify({
+        name: folderName,
+        folder: {},
+        "@microsoft.graph.conflictBehavior": "fail"
+      })
+    });
+
+    return created.id;
+  }
+
+  async function getEvidenceFolderId(code) {
+    const rootId = await findOrCreateFolder(
+      null,
+      EVIDENCE_ROOT_FOLDER
+    );
+
+    const recordFolderId = await findOrCreateFolder(
+      rootId,
+      code
+    );
+
+    return recordFolderId;
+  }
+
+  // ---------- Subida de archivos a SharePoint Drive ----------
+
   async function uploadEvidenceFile(code, file) {
     const safeName = file.name.replace(/[#%*:<>?/\\|]/g, "_");
-    const targetPath = `${EVIDENCE_ROOT_FOLDER}/${code}/${safeName}`;
 
+    // Obtener o crear la carpeta de evidencias del registro
+    const folderId = await getEvidenceFolderId(code);
+
+    const filePath =
+      `/sites/${encodeURIComponent(state.siteId)}/drive/items/${encodeURIComponent(folderId)}:/${encodeURIComponent(safeName)}`;
+
+    // SUBIDA SIMPLE: archivos de hasta 4 MB
     if (file.size <= SIMPLE_UPLOAD_MAX) {
-      const uploaded = await graph(
-        `/sites/${encodeURIComponent(state.siteId)}/drive/root:/${encodePath(targetPath)}:/content`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": file.type || "application/octet-stream" },
-          body: file
-        }
-      );
+      const uploaded = await graph(`${filePath}:/content`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": file.type || "application/octet-stream"
+        },
+        body: file
+      });
+
       return {
         name: uploaded.name || safeName,
-        url: uploaded.webUrl,
-        previewUrl: uploaded["@microsoft.graph.downloadUrl"] || uploaded.webUrl,
+        url: uploaded.webUrl || "",
+        previewUrl:
+          uploaded["@microsoft.graph.downloadUrl"] ||
+          uploaded.webUrl ||
+          "",
         isImage: isImageName(safeName)
       };
     }
 
-    // Subida por fragmentos para archivos > 4 MB
-    const session = await graph(
-      `/sites/${encodeURIComponent(state.siteId)}/drive/root:/${encodePath(targetPath)}:/createUploadSession`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          item: { "@microsoft.graph.conflictBehavior": "replace", name: safeName }
-        })
-      }
-    );
+    // SUBIDA POR FRAGMENTOS: archivos mayores de 4 MB
+    const session = await graph(`${filePath}:/createUploadSession`, {
+      method: "POST",
+      body: JSON.stringify({
+        item: {
+          "@microsoft.graph.conflictBehavior": "replace",
+          name: safeName
+        }
+      })
+    });
 
     let offset = 0;
     let uploadedItem = null;
+
     while (offset < file.size) {
       const end = Math.min(offset + CHUNK_SIZE, file.size);
       const chunk = file.slice(offset, end);
-      const res = await fetch(session.uploadUrl, {
+
+      const response = await fetch(session.uploadUrl, {
         method: "PUT",
         headers: {
           "Content-Length": String(chunk.size),
@@ -840,22 +900,31 @@
         },
         body: chunk
       });
-      if (!res.ok) {
-        throw new Error(`Error al subir fragmento de ${safeName} (${res.status})`);
+
+      if (!response.ok) {
+        throw new Error(
+          `Error al subir "${safeName}": ${response.status}`
+        );
       }
-      if (res.status === 200 || res.status === 201) {
-        uploadedItem = await res.json();
+
+      if (response.status === 200 || response.status === 201) {
+        uploadedItem = await response.json();
       }
+
       offset = end;
     }
 
     return {
       name: uploadedItem?.name || safeName,
       url: uploadedItem?.webUrl || "",
-      previewUrl: uploadedItem?.["@microsoft.graph.downloadUrl"] || uploadedItem?.webUrl || "",
+      previewUrl:
+        uploadedItem?.["@microsoft.graph.downloadUrl"] ||
+        uploadedItem?.webUrl ||
+        "",
       isImage: isImageName(safeName)
     };
   }
+
 
   // ---------- Envío del formulario ----------
   $("nc-form").addEventListener("submit", async (e) => {
