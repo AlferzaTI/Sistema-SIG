@@ -347,7 +347,7 @@
       area: ["area"],
       descripcion: ["descripcion"],
       responsable: ["responsable10", "responsable"],
-      persona: ["personapp", "persona"]
+      persona: ["personapp"]
     };
 
     const optional = {
