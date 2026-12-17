@@ -960,14 +960,14 @@
     });
   }
 
-  function buildExportButton() {
+    function buildExportButton() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.id = "export-excel";
     btn.className = "nc-export";
     btn.textContent = "⬇ Descargar Excel";
 
-    $("refresh-button").insertAdjacentElement("afterend", btn);
+    $("result-count").insertAdjacentElement("afterend", btn);
     btn.addEventListener("click", exportExcel);
   }
 
