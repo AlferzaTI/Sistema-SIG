@@ -1,3 +1,4 @@
+
 (() => {
   "use strict";
 
@@ -32,6 +33,11 @@
 
   let msalApp = null;
   let peopleTimer = null;
+
+  // Almacena los usuarios encontrados en Microsoft 365.
+  // La clave es el nombre normalizado y el valor contiene
+  // el ID, nombre y correo electrónico.
+  const selectedPeople = new Map();
 
   const todayISO = () => {
     const d = new Date();
@@ -123,6 +129,7 @@
   }
 
   $("date").value = todayISO();
+
   $("today-label").textContent = new Date().toLocaleDateString("es-PE", {
     weekday: "long", day: "numeric", month: "long", year: "numeric"
   });
@@ -195,6 +202,7 @@
 
   async function graph(path, options = {}) {
     const token = await getToken();
+
     const url = path.startsWith("https://")
       ? path
       : `https://graph.microsoft.com/v1.0${path}`;
@@ -262,6 +270,7 @@
     );
 
     const wantedList = normalize(config.graph.listName);
+
     const list = lists.find(item =>
       normalize(item.displayName) === wantedList
     );
@@ -329,8 +338,10 @@
       throw new Error("No se pudo cargar la librería MSAL.");
     }
 
-    if (!config?.msal?.clientId ||
-        config.msal.clientId.startsWith("TU_")) {
+    if (
+      !config?.msal?.clientId ||
+      config.msal.clientId.startsWith("TU_")
+    ) {
       throw new Error("Completa los datos de Microsoft Entra ID en config.js.");
     }
 
@@ -342,6 +353,7 @@
     await msalApp.initialize();
 
     const redirectResult = await msalApp.handleRedirectPromise();
+
     state.account =
       redirectResult?.account ||
       msalApp.getAllAccounts()[0] ||
@@ -365,8 +377,9 @@
     $("user-avatar").textContent =
       initials(state.account.name || state.account.username);
 
+    // Se solicita también el ID de Microsoft 365 del usuario actual.
     const me = await graph(
-      "/me?$select=displayName,mail,userPrincipalName"
+      "/me?$select=id,displayName,mail,userPrincipalName"
     );
 
     state.currentUser =
@@ -381,6 +394,17 @@
       state.account.username ||
       ""
     ).trim().toLowerCase();
+
+    // Registrar al usuario actual en el mapa.
+    // Esto permite que el campo Persona autocompletado
+    // también sea reconocido al enviar el formulario.
+    if (me.id && state.currentEmail) {
+      selectedPeople.set(normalize(state.currentUser), {
+        id: me.id,
+        name: state.currentUser,
+        email: state.currentEmail
+      });
+    }
 
     state.hasFullAccess = checkEmailPermission(
       state.account.username,
@@ -397,6 +421,7 @@
     }
 
     await resolveSharePoint();
+
     $("connection-label").textContent = "Conectado a SharePoint";
   }
 
@@ -411,6 +436,165 @@
       console.error(error);
       toast(error.message);
     }
+  });
+
+  // =========================================================
+  // USUARIOS DE MICROSOFT 365 Y SHAREPOINT
+  // =========================================================
+
+  async function searchPeople(term) {
+    if (!state.account || term.trim().length < 2) return;
+
+    try {
+      const clean = term.trim().replace(/'/g, "''");
+
+      const data = await graph(
+        `/users?$filter=startswith(displayName,'${encodeURIComponent(clean)}') or startswith(mail,'${encodeURIComponent(clean)}') or startswith(userPrincipalName,'${encodeURIComponent(clean)}')&$select=id,displayName,mail,userPrincipalName&$top=15`
+      );
+
+      const users = data.value || [];
+      const options = $("people-options");
+
+      users.forEach(user => {
+        const email = user.mail || user.userPrincipalName;
+        if (!email) return;
+
+        selectedPeople.set(normalize(user.displayName), {
+          id: user.id,
+          name: user.displayName,
+          email: email
+        });
+      });
+
+      options.innerHTML = users.map(user => {
+        const email = user.mail || user.userPrincipalName || "";
+
+        return `
+          <option
+            value="${escapeHTML(user.displayName)}"
+            label="${escapeHTML(email)}">
+          </option>`;
+      }).join("");
+
+    } catch (error) {
+      console.error("Error buscando usuarios:", error);
+      toast("No se pudo consultar el directorio de Microsoft 365.");
+    }
+  }
+
+  async function getSharePointToken() {
+    if (!state.account) {
+      throw new Error("Inicia sesión con tu cuenta Microsoft.");
+    }
+
+    const siteOrigin = new URL(config.graph.siteUrl).origin;
+
+    try {
+      const result = await msalApp.acquireTokenSilent({
+        scopes: [`${siteOrigin}/AllSites.ReadWrite`],
+        account: state.account
+      });
+
+      return result.accessToken;
+
+    } catch (error) {
+      if (
+        error?.name === "InteractionRequiredAuthError" ||
+        error?.errorCode === "interaction_required" ||
+        error?.errorCode === "consent_required"
+      ) {
+        const result = await msalApp.acquireTokenPopup({
+          scopes: [`${siteOrigin}/AllSites.ReadWrite`],
+          account: state.account
+        });
+
+        return result.accessToken;
+      }
+
+      throw error;
+    }
+  }
+
+  async function ensureSharePointUser(user) {
+    if (!user || !user.email) {
+      throw new Error("No se ha seleccionado un usuario válido de Microsoft 365.");
+    }
+
+    const siteUrl = new URL(config.graph.siteUrl);
+    const token = await getSharePointToken();
+
+    const endpoint =
+      `${siteUrl.origin}${siteUrl.pathname.replace(/\/$/, "")}/_api/web/ensureuser`;
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json;odata=nometadata",
+        "Content-Type": "application/json;odata=nometadata"
+      },
+      body: JSON.stringify({
+        logonName: `i:0#.f|membership|${user.email}`
+      })
+    });
+
+    const raw = await response.text();
+
+    let data;
+
+    try {
+      data = raw ? JSON.parse(raw) : {};
+    } catch {
+      data = {};
+    }
+
+    if (!response.ok) {
+      throw new Error(
+        data?.["odata.error"]?.message?.value ||
+        data?.error?.message ||
+        `SharePoint no pudo reconocer a ${user.email} (${response.status}).`
+      );
+    }
+
+    const sharePointUser = data.d || data;
+
+    if (!sharePointUser.Id) {
+      throw new Error(
+        `SharePoint no devolvió el identificador de ${user.email}.`
+      );
+    }
+
+    return Number(sharePointUser.Id);
+  }
+
+  function getSelectedPerson(inputId) {
+    const name = $(inputId).value.trim();
+    const user = selectedPeople.get(normalize(name));
+
+    if (!user) {
+      throw new Error(
+        `Selecciona una persona de la lista de Microsoft 365 en el campo ${inputId}.`
+      );
+    }
+
+    return user;
+  }
+
+  ["persona", "responsable"].forEach(id => {
+    $(id).addEventListener("input", event => {
+      // Si se modifica el nombre, se elimina la selección anterior
+      // para evitar utilizar accidentalmente el ID de otro usuario.
+      const currentName = normalize(event.target.value);
+      const currentUser = selectedPeople.get(currentName);
+
+      if (!currentUser) {
+        clearTimeout(peopleTimer);
+
+        peopleTimer = setTimeout(() => {
+          searchPeople(event.target.value);
+        }, 300);
+      }
+    });
   });
 
   // =========================================================
@@ -519,6 +703,7 @@
             });
 
             if (parsed.length) map.set(folder.name, parsed);
+
           } catch (error) {
             console.warn(
               `No se pudieron leer las evidencias de ${folder.name}:`,
@@ -527,8 +712,8 @@
           }
         })
       );
+
     } catch (error) {
-      // La carpeta raíz puede no existir todavía.
       console.info("No hay carpeta de evidencias o no se pudo consultar:", error.message);
     }
 
@@ -552,8 +737,6 @@
         await resolveSharePoint();
       }
 
-      // IMPORTANTE: se consultan las carpetas para todos los usuarios,
-      // no solamente para los usuarios con acceso administrativo.
       const [items, driveEvidenceMap] = await Promise.all([
         getAllPages(
           `/sites/${encodeURIComponent(state.siteId)}/lists/${encodeURIComponent(state.listId)}/items?$expand=fields&$top=500`
@@ -563,6 +746,7 @@
 
       state.records = items.map(item => {
         const fields = item.fields || {};
+
         const code = String(
           fieldValue(fields, "codigonc") || `NC-${item.id}`
         );
@@ -575,8 +759,7 @@
 
         fieldEvidences.forEach(evidence => {
           if (!merged.some(existing =>
-            existing.name === evidence.name ||
-            existing.url === evidence.url
+            existing.name === evidence.name || existing.url === evidence.url
           )) {
             merged.push(evidence);
           }
@@ -597,6 +780,7 @@
 
       render();
       updateNextCode();
+
     } catch (error) {
       console.error(error);
       toast("No se pudieron cargar los registros: " + error.message);
@@ -612,6 +796,7 @@
       if (!code.startsWith(prefix)) return highest;
 
       const number = Number(code.slice(prefix.length));
+
       return Number.isFinite(number)
         ? Math.max(highest, number)
         : highest;
@@ -630,6 +815,7 @@
 
   function renderEvidenceCell(record) {
     const items = record.evidences || [];
+
     if (!items.length) {
       return '<span class="ev-empty">Sin evidencias</span>';
     }
@@ -687,6 +873,7 @@
     $("stat-total").textContent = records.length;
 
     const now = new Date();
+
     const month =
       `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
@@ -703,6 +890,7 @@
       records.filter(r => r.date && new Date(r.date) >= week).length;
 
     const counts = {};
+
     records.forEach(record => {
       const area = record.area || "Sin área";
       counts[area] = (counts[area] || 0) + 1;
@@ -785,6 +973,7 @@
       `${list.length} ${list.length === 1 ? "registro" : "registros"}`;
 
     $("records-empty").classList.toggle("hidden", list.length > 0);
+
     $("records-table").innerHTML =
       list.map(record => renderRecordRow(record, true)).join("");
   }
@@ -812,6 +1001,7 @@
     if (!images.length) return;
 
     const clickedItem = record.evidences[startIndex];
+
     const imageIndex = Math.max(
       0,
       images.findIndex(img => img.url === clickedItem?.url)
@@ -843,6 +1033,7 @@
     $("lightbox-open-tab").href = current.url;
 
     const showNavigation = items.length > 1;
+
     $("lightbox-prev").style.display = showNavigation ? "block" : "none";
     $("lightbox-next").style.display = showNavigation ? "block" : "none";
   }
@@ -871,6 +1062,7 @@
   $("lightbox-prev").addEventListener("click", () => {
     const length = state.lightbox.items.length;
     if (!length) return;
+
     state.lightbox.index = (state.lightbox.index - 1 + length) % length;
     updateLightboxView();
   });
@@ -878,18 +1070,20 @@
   $("lightbox-next").addEventListener("click", () => {
     const length = state.lightbox.items.length;
     if (!length) return;
+
     state.lightbox.index = (state.lightbox.index + 1) % length;
     updateLightboxView();
   });
 
   document.addEventListener("keydown", event => {
     if (!$("evidence-lightbox").classList.contains("open")) return;
+
     if (event.key === "Escape") closeLightbox();
     if (event.key === "ArrowLeft") $("lightbox-prev").click();
     if (event.key === "ArrowRight") $("lightbox-next").click();
   });
 
-    // =========================================================
+  // =========================================================
   // SELECCIÓN DE VARIOS ARCHIVOS EN EL FORMULARIO
   // =========================================================
 
@@ -993,41 +1187,11 @@
   });
 
   // =========================================================
-  // CONTADOR DE DESCRIPCIÓN Y BÚSQUEDA DE PERSONAS
+  // CONTADOR DE DESCRIPCIÓN
   // =========================================================
 
   $("description").addEventListener("input", event => {
     $("description-count").textContent = event.target.value.length;
-  });
-
-  async function searchPeople(term) {
-    if (!state.account || term.trim().length < 2) return;
-
-    try {
-      const clean = term.trim().replace(/'/g, "''");
-
-      const data = await graph(
-        `/users?$filter=startswith(displayName,'${encodeURIComponent(clean)}') or startswith(mail,'${encodeURIComponent(clean)}')&$select=displayName,mail&$top=10`
-      );
-
-      $("people-options").innerHTML = (data.value || [])
-        .map(user => `
-          <option value="${escapeHTML(user.displayName)}">
-            ${escapeHTML(user.mail || "")}
-          </option>`)
-        .join("");
-    } catch (error) {
-      console.warn("No se pudo consultar el directorio de usuarios:", error);
-    }
-  }
-
-  ["persona", "responsable"].forEach(id => {
-    $(id).addEventListener("input", event => {
-      clearTimeout(peopleTimer);
-      peopleTimer = setTimeout(() => {
-        searchPeople(event.target.value);
-      }, 300);
-    });
   });
 
   // =========================================================
@@ -1062,6 +1226,7 @@
       });
 
       return created.id;
+
     } catch (error) {
       // Si otro usuario creó la carpeta al mismo tiempo,
       // volvemos a consultar antes de informar un error.
@@ -1165,7 +1330,7 @@
       const chunk = file.slice(offset, end);
 
       // No se envía Authorization: la URL de sesión ya está autorizada.
-      // Tampoco se establece Content-Length manualmente: el navegador lo gestiona.
+      // Tampoco se establece Content-Length manualmente.
       const response = await fetch(session.uploadUrl, {
         method: "PUT",
         headers: {
@@ -1240,10 +1405,12 @@
     const title = $("title").value.trim();
     const description = $("description").value.trim();
     const area = $("area").value.trim();
-    const person = $("persona").value.trim();
-    const responsible = $("responsable").value.trim();
 
-    if (!title || !description || !area || !person || !responsible) {
+    // Se validan los campos de texto antes de iniciar el proceso.
+    const personName = $("persona").value.trim();
+    const responsibleName = $("responsable").value.trim();
+
+    if (!title || !description || !area || !personName || !responsibleName) {
       toast("Completa todos los campos obligatorios (*).");
       return;
     }
@@ -1257,7 +1424,26 @@
     msgEl.textContent = "Preparando registro...";
 
     try {
-      // 1. Subir todos los archivos seleccionados.
+      // -------------------------------------------------------
+      // 1. Obtener los usuarios seleccionados en Microsoft 365.
+      // -------------------------------------------------------
+
+      const person = getSelectedPerson("persona");
+      const responsible = getSelectedPerson("responsable");
+
+      // -------------------------------------------------------
+      // 2. Validar y registrar usuarios en SharePoint.
+      // -------------------------------------------------------
+
+      msgEl.textContent = "Validando usuarios en SharePoint...";
+
+      const personLookupId = await ensureSharePointUser(person);
+      const responsibleLookupId = await ensureSharePointUser(responsible);
+
+      // -------------------------------------------------------
+      // 3. Subir todos los archivos seleccionados.
+      // -------------------------------------------------------
+
       const uploadedEvidences = [];
 
       for (let index = 0; index < state.evidence.length; index++) {
@@ -1270,23 +1456,34 @@
         uploadedEvidences.push(uploaded);
       }
 
-      // 2. Preparar los campos de la lista.
+      // -------------------------------------------------------
+      // 4. Preparar los campos de la lista SharePoint.
+      // -------------------------------------------------------
+
       const fields = {
         [state.columns.codigonc]: code,
         [state.columns.titulo]: title,
         [state.columns.descripcion]: description,
         [state.columns.area]: area,
-        [state.columns.persona]: person,
-        [state.columns.responsable]: responsible
+
+        // Columnas Persona o grupo:
+        // Se envían los identificadores internos de SharePoint.
+        [`${state.columns.persona}LookupId`]: personLookupId,
+        [`${state.columns.responsable}LookupId`]: responsibleLookupId
       };
 
       // IMPORTANTE:
-      // La columna Evidencia es de una sola línea de texto (máximo 255 caracteres).
+      // La columna Evidencia es de una sola línea de texto
+      // (máximo 255 caracteres).
       // No se guardan aquí múltiples URLs porque pueden superar ese límite.
+      //
       // Los archivos quedan almacenados en:
       // EvidenciasNC / CODIGO-NC / archivos
 
-      // 3. Crear el elemento de la lista SharePoint.
+      // -------------------------------------------------------
+      // 5. Crear el elemento de la lista SharePoint.
+      // -------------------------------------------------------
+
       msgEl.textContent = "Registrando datos en SharePoint...";
 
       await graph(
@@ -1297,7 +1494,10 @@
         }
       );
 
-      // 4. Limpiar formulario.
+      // -------------------------------------------------------
+      // 6. Limpiar formulario.
+      // -------------------------------------------------------
+
       $("nc-form").reset();
 
       state.evidence = [];
@@ -1312,7 +1512,10 @@
 
       msgEl.textContent = "";
 
-      // 5. Actualizar registros y evidencias.
+      // -------------------------------------------------------
+      // 7. Actualizar registros y evidencias.
+      // -------------------------------------------------------
+
       await loadRecords();
 
       toast(
