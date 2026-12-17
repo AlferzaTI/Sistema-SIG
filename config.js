@@ -17,5 +17,10 @@ window.APP_CONFIG = {
     evidenceFolder: "Evidencias NC"
   },
   // Solo los permisos que ya tienen consentimiento de administrador
-  scopes: ["User.Read", "Sites.ReadWrite.All"]
+  scopes: [
+    "User.Read",
+    "User.ReadBasic.All",
+    "Sites.ReadWrite.All",
+    "Files.ReadWrite.All"
+]
 };
