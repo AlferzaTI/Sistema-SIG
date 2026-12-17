@@ -346,7 +346,7 @@
       codigonc: ["codigonc"],
       area: ["area"],
       descripcion: ["descripcion"],
-      responsable: ["responsable10", "responsable"],
+      responsable: ["responsable10"],
       persona: ["personapp"]
     };
 
@@ -952,21 +952,27 @@
   }
 
   function displayPersonField(fields, key) {
-    const internalName = state.columns[key];
-    if (!internalName) return "";
+  const internalName = state.columns[key];
 
-    const value = fields?.[internalName];
+  if (!internalName) return "";
 
-    if (value && typeof value === "object") {
-      return value.displayName || value.LookupValue || value.Title || "";
-    }
+  const value = fields?.[internalName];
 
-    // Si Graph solo devuelve el LookupId, se muestra vacío en vez
-    // de presentar un identificador numérico como si fuera un nombre.
-    if (typeof value === "number") return "";
-
-    return String(value || "");
+  if (value && typeof value === "object") {
+    return (
+      value.displayName ||
+      value.LookupValue ||
+      value.Title ||
+      ""
+    );
   }
+
+  if (typeof value === "string" && value.trim()) {
+    return value;
+  }
+
+  return "";
+}
 
   async function loadRecords() {
     try {
