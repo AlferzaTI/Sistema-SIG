@@ -1629,6 +1629,8 @@
     const submitBtn = $("submit-button");
     const msgEl = $("form-message");
 
+    
+
     if (!state.account) {
       toast("Inicia sesión con Microsoft 365 antes de registrar.");
       return;
@@ -1661,6 +1663,9 @@
       const responsible = getSelectedPerson("responsable");
 
       // 2. Comprobar que las columnas sean de tipo Persona o grupo.
+    console.log("Tipo de columna Persona:", state.columnTypes.persona);
+    console.log("Tipo de columna Responsable:", state.columnTypes.responsable);
+    console.log("Columnas detectadas:", state.columns);
       if (
         state.columnTypes.persona !== "person" ||
         state.columnTypes.responsable !== "person"
