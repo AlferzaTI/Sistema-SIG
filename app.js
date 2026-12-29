@@ -975,7 +975,7 @@
     });
   }
 
-      function buildExportButton() {
+  function buildExportButton() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.id = "export-excel";
@@ -1500,6 +1500,24 @@
   }
 
   init();
+
+  // =========================================================
+  // API PARA MODULOS COMPLEMENTARIOS (survey.js)
+  // Reutiliza la autenticación MSAL existente; no crea una nueva sesión.
+  // =========================================================
+
+  window.NCApp = {
+    graph,
+    getAll,
+    getToken,
+    toast,
+    esc,
+    normalize,
+    dateLabel,
+    encodePath,
+    showView,
+    isAdmin: () => state.hasFullAccess
+  };
 
   (async () => {
     try {

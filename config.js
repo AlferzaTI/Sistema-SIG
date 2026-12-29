@@ -19,6 +19,16 @@ window.APP_CONFIG = {
     evidenceFolder: "Evidencias NC"
   },
 
+  // Módulo de Encuestas
+  // catalogListName: lista de SharePoint (en el mismo sitio de graph.siteUrl) con el catálogo de encuestas.
+  // maxRows: límite de filas leídas por libro de respuestas.
+  surveys: {
+    catalogListName: "CatalogoEncuestas",
+    maxRows: 5000
+  },
+
+  // Los permisos existentes (Files.ReadWrite.All y Sites.ReadWrite.All) cubren la lectura
+  // de libros de Excel y de la lista de catálogo. No se requieren permisos nuevos.
   scopes: [
     "User.Read",
     "User.ReadBasic.All",

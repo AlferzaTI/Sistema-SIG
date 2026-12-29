@@ -360,6 +360,9 @@
       <button class="nav-link role-hidden" data-view="records" data-admin-only="true">
         <span class="nav-icon">▤</span><span>Registros</span><span class="nav-arrow">›</span>
       </button>
+      <button class="nav-link role-hidden" data-view="surveys" data-admin-only="true">
+        <span class="nav-icon">☑</span><span>Encuestas</span><span class="nav-arrow">›</span>
+      </button>
       <button class="nav-link active" data-view="new">
         <span class="nav-icon">＋</span><span>Nueva no conformidad</span><span class="nav-arrow">›</span>
       </button>
@@ -560,6 +563,103 @@
       </section>
     </section>
 
+    <!-- ENCUESTAS -->
+    <section class="view" id="view-surveys">
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow"><span class="eyebrow-dot"></span> ENCUESTAS INSTITUCIONALES</div>
+          <h1>Encuestas</h1>
+          <p>Administración y seguimiento de encuestas institucionales.</p>
+        </div>
+        <div class="surveys-heading-actions">
+          <button class="outline-button" id="surveys-refresh"><span>↻</span> Actualizar</button>
+          <button class="primary-button" id="surveys-new" data-admin-only="true"><span>＋</span> Registrar encuesta</button>
+        </div>
+      </div>
+
+      <div id="surveys-main">
+        <div class="stats-grid">
+          <article class="stat-card stat-primary">
+            <div class="stat-top"><span>Total de encuestas</span><span class="stat-icon navy">▤</span></div>
+            <div class="stat-value" id="sv-stat-total">0</div>
+            <div class="stat-bottom"><span class="stat-indicator neutral">●</span><span>Registradas en el catálogo</span></div>
+            <div class="stat-decoration"></div>
+          </article>
+
+          <article class="stat-card">
+            <div class="stat-top"><span>Encuestas activas</span><span class="stat-icon green">●</span></div>
+            <div class="stat-value" id="sv-stat-active">0</div>
+            <div class="stat-bottom"><span class="stat-indicator green-indicator">●</span><span>Recibiendo respuestas</span></div>
+            <div class="stat-decoration green-decoration"></div>
+          </article>
+
+          <article class="stat-card">
+            <div class="stat-top"><span>Encuestas finalizadas</span><span class="stat-icon violet">◆</span></div>
+            <div class="stat-value" id="sv-stat-finished">0</div>
+            <div class="stat-bottom"><span class="stat-indicator violet-indicator">◆</span><span>Cerradas</span></div>
+            <div class="stat-decoration violet-decoration"></div>
+          </article>
+
+          <article class="stat-card">
+            <div class="stat-top"><span>Total de respuestas</span><span class="stat-icon blue">✎</span></div>
+            <div class="stat-value" id="sv-stat-responses">0</div>
+            <div class="stat-bottom"><span class="stat-indicator blue-indicator">↗</span><span id="sv-stat-responses-note">Desde los libros de Excel</span></div>
+            <div class="stat-decoration blue-decoration"></div>
+          </article>
+        </div>
+
+        <section class="panel records-panel">
+          <div class="records-title">
+            <div class="records-title-icon">☑</div>
+            <div><h2>Catálogo de encuestas</h2><p>Consulta el estado, las fechas y las respuestas de cada formulario.</p></div>
+          </div>
+
+          <div class="filters">
+            <div class="search-box">
+              <span>⌕</span>
+              <input id="survey-search" type="search" placeholder="Buscar por nombre o descripción...">
+            </div>
+            <select id="survey-status-filter">
+              <option value="">Todos los estados</option>
+              <option value="Activa">Activa</option>
+              <option value="Finalizada">Finalizada</option>
+              <option value="Borrador">Borrador</option>
+            </select>
+            <button class="outline-button" id="survey-clear-filters"><span>↺</span> Limpiar filtros</button>
+          </div>
+
+          <div class="table-meta">
+            <span id="survey-count">0 encuestas</span>
+            <span class="table-order">Ordenadas por fecha de registro</span>
+          </div>
+
+          <div id="survey-status" class="hidden"></div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>NOMBRE</th><th>DESCRIPCIÓN</th><th>REGISTRO</th><th>INICIO</th>
+                  <th>FIN</th><th>ESTADO</th><th>RESPUESTAS</th><th>ACCIONES</th>
+                </tr>
+              </thead>
+              <tbody id="survey-table"></tbody>
+            </table>
+          </div>
+
+          <p class="sv-note">Las respuestas se leen desde el libro de Excel vinculado a cada formulario de Microsoft Forms. Pueden tardar unos minutos en sincronizarse.</p>
+        </section>
+      </div>
+
+      <section id="survey-detail" class="hidden">
+        <div id="sd-body"></div>
+      </section>
+
+      <section id="survey-results" class="hidden">
+        <div id="sr-body"></div>
+      </section>
+    </section>
+
     <!-- NUEVA NO CONFORMIDAD -->
     <section class="view active" id="view-new">
       <div class="page-heading">
@@ -725,5 +825,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <script src="app.js"></script>
+<script src="survey.js"></script>
 </body>
 </html>
