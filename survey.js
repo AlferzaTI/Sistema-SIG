@@ -39,6 +39,7 @@
     surveys: [],
     data: new Map(),     // listItemId -> { headers, rows, tableName, fetchedAt }
     errors: new Map(),   // listItemId -> mensaje de error
+    items: new Map(),    // ruta de Excel -> { driveId, itemId } (cache)
     current: null,
     panel: "list",
     loaded: false,
@@ -185,27 +186,77 @@
   // LIBRO DE EXCEL (Microsoft Forms) VIA GRAPH
   // =========================================================
 
-  function workbookBase(s) {
+  // Convierte la ruta escrita en ExcelRuta a una ruta relativa a la raíz de Documentos.
+  // Acepta: "EJEMPLO.xlsx", "/EJEMPLO.xlsx", "Documentos/EJEMPLO.xlsx", "Carpeta/EJEMPLO.xlsx"
+  function cleanExcelPath(raw) {
+    return cell(raw)
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "")
+      .replace(/^documentos\//i, "")
+      .replace(/^shared documents\//i, "")
+      .replace(/\/+$/, "");
+  }
+
+  // Obtiene el identificador del archivo (driveId + itemId).
+  // Primero intenta con ExcelDriveId + ExcelItemId; si no existen, busca por ruta.
+  async function resolveExcelItem(s) {
     if (s.excelDriveId && s.excelItemId) {
-      return `/drives/${encodeURIComponent(s.excelDriveId)}/items/${encodeURIComponent(s.excelItemId)}`;
+      return { driveId: s.excelDriveId, itemId: s.excelItemId };
     }
 
-    if (s.excelPath) {
-      return `/sites/${encodeURIComponent(S.siteId)}/drive/root:/${encodePath(s.excelPath)}:`;
+    const path = cleanExcelPath(s.excelPath);
+
+    if (!path) {
+      throw new Error("La encuesta no tiene libro de Excel vinculado. Completa ExcelRuta en la lista.");
     }
 
-    throw new Error("La encuesta no tiene libro de Excel vinculado (ExcelDriveId + ExcelItemId, o ExcelRuta).");
+    if (S.items.has(path)) return S.items.get(path);
+
+    let item;
+
+    try {
+      item = await graph(`/sites/${encodeURIComponent(S.siteId)}/drive/root:/${encodePath(path)}`);
+    } catch (error) {
+      throw new Error(
+        `No se encontró el libro "${path}" en tu OneDrive. Revisa ExcelRuta: ` +
+        `debe ser la ruta dentro de Documentos, por ejemplo "EJEMPLO.xlsx" o "Carpeta/EJEMPLO.xlsx". ` +
+        `Detalle: ${error.message}`
+      );
+    }
+
+    if (!item?.id) {
+      throw new Error(`Microsoft Graph no devolvió el identificador de "${path}".`);
+    }
+
+    const resolved = {
+      driveId: item.parentReference?.driveId || "",
+      itemId: item.id
+    };
+
+    S.items.set(path, resolved);
+    return resolved;
+  }
+
+  // Base de la ruta de Graph para el libro, usando siempre el identificador del archivo.
+  async function workbookBase(s) {
+    const { driveId, itemId } = await resolveExcelItem(s);
+
+    if (driveId) {
+      return `/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(itemId)}`;
+    }
+
+    return `/sites/${encodeURIComponent(S.siteId)}/drive/items/${encodeURIComponent(itemId)}`;
   }
 
   async function readWorkbook(s) {
     await resolveCatalog();
 
-    const base = workbookBase(s);
+    const base = await workbookBase(s);
 
     const tables = (await graph(`${base}/workbook/tables`)).value || [];
 
     if (!tables.length) {
-      throw new Error("El libro de Excel no tiene tablas. En Excel, convierte el rango de respuestas en tabla.");
+      throw new Error("El libro de Excel no tiene tablas. En Excel, selecciona el rango de respuestas y pulsa Insertar > Tabla.");
     }
 
     const table = s.excelTable
@@ -443,6 +494,7 @@
     if (force) {
       S.data.clear();
       S.errors.clear();
+      S.items.clear();
     }
 
     renderList();
@@ -478,7 +530,7 @@
     const err = S.errors.get(s.listItemId);
 
     const source = s.excelPath
-      ? esc(s.excelPath)
+      ? esc(cleanExcelPath(s.excelPath))
       : s.excelItemId ? "Vinculado por identificador" : "No vinculado";
 
     const actions = [
